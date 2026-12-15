@@ -118,6 +118,36 @@ struct Film {
         V p=(c-a)*.5f, q=(d-b)*.5f;
         return b + (p+((c-b)*3.f-p*2.f-q+((b-c)*2.f+p+q)*t)*t)*t;
     }
+    // Aim the same camera at the moving opening from any playhead position.
+    // Use opposed centreline samples so that a single edge fold cannot shift it.
+    void lens(){
+        vector<V> track;
+        for(auto& key:wave){
+            auto at=[&](float u){return key[size_t(roundf(u*30))*65+32].p;};
+            V center{};
+            for(int i=0;i<100;i++)center=center+at(6.f+i*.08f+.04f)*.01f;
+            V sides=(at(8)+at(12))*.5f;
+            V poles=(at(10)+(at(6)+at(14))*.5f)*.5f;
+            track.push_back({center.x*.62f+sides.x*.38f,center.y*.62f+poles.y*.38f- (mobile?14.f:15.f),0});
+        }
+        ofstream lens("output/"+name+"-lens.json");
+        lens<<"[";
+        float clearance=1000.f,dx=0,dy=0;
+        for(int j=0;j<=36;j++){
+            int i=j%36;
+            auto p=track[i]*.70f+(track[(i+35)%36]+track[(i+1)%36])*.15f;
+            for(auto& vertex:wave[i]){
+                auto delta=vertex.p-p;
+                clearance=min(clearance,hypotf(delta.x,delta.y));
+            }
+            dx=max(dx,abs(p.x-track[0].x));dy=max(dy,abs(p.y-track[0].y));
+            if(j)lens<<",";
+            lens<<"["<<roundf(10000*p.x/w)/10000<<","<<roundf(10000*p.y/h)/10000<<"]";
+        }
+        lens<<"]\n";
+        cerr<<"SILK_LENS "<<name<<" shift "<<dx<<" "<<dy<<" minimum free radius "<<clearance<<"\n";
+        if(clearance<(mobile?30.f:62.f))throw runtime_error("blocked lens");
+    }
     void renderBand(int tick){
         int key=(tick/10)%36;
         float weight=(tick%10)/10.f;
@@ -184,13 +214,15 @@ struct Film {
         float furnace=lobe(21*(1-abs(n.dot(halfDir))));
         float sky=lobe(4.5f*(refl.y-.33f*sinf(phase*2+.5f*s)));
         float windows=lobe(12.f*(refl.x+.32f*cosf(phase+s*.72f)));
-        float key=s*.915f-2*phase-.31f*sinf(phase)+.58f*sinf(4*t+.7f*s);
+        float key=s*.915f-2*phase-.31f*sinf(phase)+.41f*sinf(4*t+.7f*s)+2.27f;
         float drift=wrap(key+.49f,.28f);
-        float wave=wrap(key+.17f,.051f);
+        float wave=wrap(key+.17f,.034f);
+        float bounce=wrap(1.12f*s-1.65f-2*phase-.38f*sinf(phase+.4f*s)+.34f*cosf(4*t+.4f*s),.027f);
+        float window=wrap(.71f*s-1.73f-2*phase+.16f*sinf(t*4.7f-2*phase),.021f);
         float flash=wrap(2.27f*s-3*phase+.5f*cosf(phase)+1.45f*t,.064f);
         float crossing=lobe((s-14.5f)/1.45f)+lobe((s-5.4f)/1.45f);
         float glimpse=wrap(5*t+.72f*s-2*phase,.18f);
-        float pool=.30f+.48f*drift+.29f*windows+.58f*furnace+.17f*flash;
+        float pool=.24f+.52f*drift+.27f*windows+.49f*furnace+.26f*bounce+.17f*flash;
         // Integrate long parallel filaments, fading high frequencies at
         // glancing angles instead of introducing a moiré in the weave.
         const float thread=tau*13.4f*t+.14f*sinf(1.25f*s-2*phase+t*4);
@@ -199,27 +231,30 @@ struct Film {
         float fine=wrap(thread*2.75f+.74f*sinf(37*t)+.16f*cosf(s-2*phase),.12f+.14f*width)*smooth((3.32f-2.75f*width)/2.1f);
         float fine2=wrap(thread*4.83f+.33f*cosf(18*t),.15f+.25f*width)*smooth((3.4f-4.83f*width)/2.1f);
         float fold=.5f+.5f*cosf(thread*.293f+.53f*s-1.1f*sinf(phase));
-        float luster=.19f+.19f*strong+.31f*fine+.16f*fine2+.31f*fold;
-        float gauze=.54f+.32f*fold+.09f*strong+.24f*fresnel;
+        float pleat=wrap(t*15.7f+1.22f*s-2*phase+.62f*sinf(t*9+s),.18f);
+        float warp=wrap(t*9.8f+.82f*s-2*phase+.12f*sinf(16*t+2*s+phase),.51f);
+        float luster=.08f+.14f*strong+.28f*fine+.16f*fine2+.29f*fold+.30f*pleat;
+        float gauze=.29f+.25f*fold+.13f*strong+.29f*fresnel+.45f*warp;
         float pearl=(.07f+.42f*sky+.22f*windows+.72f*fresnel+.59f*furnace)*(.49f+.85f*luster);
         float blade=lobe(31.f*(refl.x*.43f+refl.y*.83f-.42f*sinf(s*.48f-2*phase)));
         float sheaf=wrap(17*t+1.57f*s-2*phase+.84f*cosf(t*6-2*s+phase),.062f);
-        float spark=pool*(.22f*strong+.45f*fine+.26f*fine2+.38f*wave+.19f*glimpse+.33f*flash)
-                    +.57f*hem+.17f*blade+.19f*sheaf;
-        float warmth=sat(1.18f*wave+.5f*furnace+.48f*glimpse);
-        V cold={.38f,.68f,1};
-        V pearlLight=mix(cold,V{1.f,.83f,.63f},warmth);
+        float spark=pool*(.15f*strong+.39f*fine+.27f*fine2+.35f*wave+.28f*glimpse+.36f*flash+.25f*pleat)
+                    +.25f*hem+.24f*blade+.23f*sheaf+.31f*window;
+        float warmth=sat(1.18f*wave+.83f*furnace+.62f*glimpse+.94f*bounce);
+        V cold={.32f,.63f,1};
+        V pearlLight=mix(cold,V{1.f,.78f,.48f},warmth);
         V ice=mix(V{.22f,.42f,.83f},V{.67f,.85f,1.f},sky);
         float sapphire=lobe((pos.x-orb.center.x)/(110.f*(mobile?.61f:1.f)))*
                        lobe((pos.y-orb.center.y)/(230.f*(mobile?.61f:1.f)));
         float veil=smooth((t+.001f)/.095f)*smooth((1.001f-t)/.098f);
-        float falloff=(.55f+.45f*veil);
+        float falloff=(.25f+.75f*veil);
+        float flute=wrap(.26f*thread+.71f*s-2*phase+.6f*sinf(4*t+.91f*s),.12f);
         float back=sat((-g.depth-45)/(mobile?165.f:300.f));
-        float transmission=sat((.28f+.35f*gauze+.30f*pearl+.16f*strong+.18f*hem+.22f*wave)*falloff);
+        float transmission=sat((.21f+.46f*gauze+.32f*pearl+.16f*strong+.1f*hem+.09f*wave+.07f*bounce+.13f*flute)*falloff);
         V radiance=V{.017f,.057f,.162f}+V{.052f,.174f,.71f}*(sapphire*.53f);
         radiance=radiance+ice*(pearl*.66f+.17f*luster)+pearlLight*(spark*1.12f);
-        radiance=radiance+V{.29f,.51f,1}*(.18f*(1.f-wave)*fold)+V{1.f,.91f,.75f}*(.95f*pool*wave*(.71f+.49f*fold));
-        radiance=radiance*(1-.22f*back-.12f*crossing);
+        radiance=radiance+V{.29f,.51f,1}*(.18f*(1.f-wave)*fold)+V{1.f,.91f,.75f}*(.94f*pool*(wave+.61f*bounce)*(.61f+.65f*fold+.23f*flute));
+        radiance=radiance*(.93f-.20f*back-.14f*crossing)+V{.46f,.69f,1.f}*(.28f*flute+.10f*warp);
         radiance=radiance+V{.51f,.74f,1.f}*(hem*.32f);
         auto expose=[](float c){
             return 255.f*(1-expf(-1.36f*max(0.f,c)));};
@@ -252,7 +287,7 @@ struct Film {
             surface[i]=lightSilk(a,near[i],x,y,phase,frame);
         }
         // Diffuse energy from the bright crests and the shallow foreground.
-        int r=mobile?3:5;
+        int r=mobile?4:7;
         diffuse(surface,scratch,r,1);
         diffuse(scratch,soft,r,w);
         diffuse(soft,scratch,r,1);
@@ -263,12 +298,12 @@ struct Film {
             auto& hit=near[i];
             float dof=hit.depth<-9999?.26f:smooth((hit.s-14.7f)/2.4f)*(.56f+.42f*smooth((hit.depth-(mobile?158:260))/(mobile?94.f:174.f)));
             float fade=hit.depth<-9999?0:smooth((-hit.depth-122)/168.f);
-            float blend=.036f+.63f*dof+.12f*fade;
+            float blend=.048f+.77f*dof+.11f*fade;
             if(x>0&&x+1<w&&y>0&&y+1<h){
                 for(int d:{-1,1,-w,w})if(abs(near[i+d].depth-hit.depth)>68.f)blend=max(blend,.29f);
             }
             V a=mix(surface[i],soft[i],sat(blend));
-            V glow=soft[i]*(.146f*sat((soft[i].z-70)/130.f));
+            V glow=soft[i]*(.117f*sat((soft[i].z-70)/130.f));
             a=a+glow;
             const float k=y/float(h);
             if(k>.78f && hit.depth<-9999){
@@ -326,6 +361,7 @@ struct Film {
         if(d.dot(d)>.001f)throw runtime_error("sphere loop");
     }
     void run(bool test){
+        lens();
         if(!mobile)sphere();
         illuminate(0);
         webp("output/"+name+".webp",w,h,(unsigned char*)pixels.data(),3,94);
