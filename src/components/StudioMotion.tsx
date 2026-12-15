@@ -54,7 +54,7 @@ function mountChapters(root: HTMLElement, surface: HTMLElement, layout: () => vo
     page,
     lock: page.querySelector<HTMLElement>(".chapter-lock")!,
     face: page.querySelector<HTMLElement>(".chapter-face")!,
-    subject: page.querySelector<HTMLElement>(".prints, .arch, .prisms"),
+    subject: page.querySelector<HTMLElement>(".prints, .arch, .prisms, .paperweight"),
   }));
   const prologue = root.querySelector<HTMLElement>(".prologue");
   if (!prologue || !chapters.length) return null;
@@ -64,6 +64,7 @@ function mountChapters(root: HTMLElement, surface: HTMLElement, layout: () => vo
   let active = false;
   let focusFrame = 0;
   let waypoints: number[][] = [];
+  let arrivals: number[][] = [];
   let heights: number[] = [];
   let distance = 0;
   let width = 0;
@@ -96,17 +97,24 @@ function mountChapters(root: HTMLElement, surface: HTMLElement, layout: () => vo
       height = innerHeight;
       distance = Math.max(1, -parseFloat(getComputedStyle(chapters[0].page).marginBottom));
       heights = chapters.map(({ lock }) => lock.offsetHeight);
+      arrivals = [];
       waypoints = chapters.map(({ face, subject }, i) => {
-        if (!subject) return [width / 2, height / 2];
+        if (!subject) {
+          arrivals.push([width / 2, height / 2]);
+          return [width / 2, height / 2];
+        }
         const mobile = width <= 700;
         const [u, v] = i === 0 ? [0.365, 0.353] : i === 1 ?
           [0.49, 0.411] : [mobile ? 0.804 : 0.759, mobile ? 0.496 : 0.454];
         const [x, y] = anchor(subject, face, u, v);
+        // See the objects at the far end, before the captions enter the frame.
+        arrivals.push(anchor(subject, face,
+          [0.398, 0.479, 0.474, 0.58][i], [0.407, 0.56, 0.49, 0.53][i]));
         return [x, Math.max(height * .17, Math.min(height * .8, y - Math.max(0, heights[i] - distance)))];
       });
       waypoints.unshift([width * 0.5, height * 0.5]);
     }
-    const times = positions.map((y, i) => i === 0 && !firstActive ? 1 : clamp(1 - y / distance));
+    const times = positions.map((y, i) => (i === 0 && !firstActive) || y < 0.75 ? 1 : clamp(1 - y / distance));
     const flights = times.map((t, i) => t > 0 && t < 1 ? flight(i, t, waypoints[i], width, height) : undefined);
     chapters.forEach(({ face, lock }, i) => {
       if (update) lock.style.setProperty("--pin", `min(0px, 100svh - ${heights[i]}px)`);
@@ -122,9 +130,15 @@ function mountChapters(root: HTMLElement, surface: HTMLElement, layout: () => vo
         lock.style.transform = `translate3d(0,${px(-positions[i])},0)`;
         lock.style.clipPath = `ellipse(${px(radius*ratio*1.015)} ${px(radius*1.015)} at ${px(x)} ${px(y)})`;
         face.style.transformOrigin = `${px(width/2)} ${px(height/2)}`;
-        const growth = 0.25 + 0.75 * ease((t - 0.12) / 0.762);
-        face.style.transform = move(x - width / 2, y - height / 2, growth,
-          (i % 2 ? -1 : 1) * 8 * (1 - ease(t / 0.86)));
+        const growth = 0.38 + 0.62 * ease((t - 0.21) / 0.46);
+        const focus = 1 - ease((t - 0.47) / 0.27);
+        const [u, v] = arrivals[i] ?? [width / 2, height / 2];
+        const room = Math.max(0, .5 * growth * Math.min(width, height) - radius * 1.08);
+        const aim = (v: number) => Math.max(-room, Math.min(room, v * focus * growth));
+        const drift = 1 - ease((t - 0.55) / 0.14);
+        face.style.transform = move((x - width / 2) * drift + aim(width / 2 - u),
+          (y - height / 2) * drift + aim(height / 2 - v), growth,
+          (i % 2 ? -1 : 1) * 6 * (1 - ease(t / 0.64)));
       } else {
         lock.style.transform = "";
         lock.style.clipPath = old || times[i] === 0 ? "inset(50%)" : "";

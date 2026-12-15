@@ -1284,15 +1284,23 @@ async function storyTurns(width, height, lang) {
     await page.waitForURL(base + root + "#contact");
     await page.waitForFunction(() => {
       const rect = document.querySelector("#contact .notice").getBoundingClientRect();
-      return rect.top >= 0 && rect.bottom <= innerHeight;
+      return rect.top >= 0 && rect.bottom <= innerHeight &&
+        document.querySelector(".passage").hidden &&
+        Math.abs(document.querySelector("#contact").getBoundingClientRect().top) < 2;
     });
     await page.locator("#contact a[download]").click({ trial: true });
     await page.locator("#contact .sheet-link").click();
     await page.waitForURL(base + root + "/contact");
+    await page.locator(".contact-page .brief li").first().waitFor();
     await ready(page);
     await page.goBack();
     await page.waitForURL(base + root + "#contact");
-    await page.locator("#contact .brief li").first().waitFor();
+    await page.locator("#contact .brief li").first().waitFor().catch(async (error) => {
+      console.log("BACK", tag, await page.evaluate(() =>
+        [location.pathname,location.hash,!!history.state, document.querySelector("main > *")?.className,
+          !!document.querySelector(".story[data-depth]"),scrollY].join(" ")));
+      throw error;
+    });
     await page.waitForSelector(".story[data-depth]");
     await ready(page);
     assert.equal(await page.locator("#contact .brief li").count(), 5);

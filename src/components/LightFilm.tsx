@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { MoveDown, Pause, Play } from "lucide-react";
 import type { Locale } from "@/i18n/routing";
+import { chapterLink } from "./chapterLink";
 import orbit from "@/content/orbit.json";
 
 const clamp = (n: number) => Math.max(0, Math.min(1, n));
@@ -72,11 +73,11 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
         const originY = port ? 0.684 : 0.447;
         const targetX = filmBox.offsetWidth * 0.5 - camera.offsetLeft - camera.offsetWidth * originX;
         const targetY = innerHeight * 0.5 - camera.offsetTop - camera.offsetHeight * originY;
-        const zoom = 1.002 + (port ? 0.57 : 0.69) * aim + 3.85 * ease(revealed / 0.53) ** 1.8;
+        const zoom = 1.002 + (port ? 0.90 : 0.77) * aim + 3.85 * ease(revealed / 0.53) ** 1.8;
         camera.style.setProperty("--target-x", (targetX * aim).toFixed(2) + "px");
         camera.style.setProperty("--target-y", (targetY * aim).toFixed(2) + "px");
         camera.style.setProperty("--scale", zoom.toFixed(5));
-        camera.style.setProperty("--roll", ((port ? 7 : 5) * aim - 18 * ease(revealed / 0.57)).toFixed(3) + "deg");
+        camera.style.setProperty("--roll", ((port ? 1.7 : 3.5) * aim - 18 * ease(revealed / 0.57)).toFixed(3) + "deg");
         orbitWeight = 1 - ease((aim - 0.08) / 0.9);
         depthTravel = ease(aim);
         depart = ease((aim + revealed * 4 - 0.68) / 0.86);
@@ -263,6 +264,7 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
         <div className="film-tools">
           <a
             href="#selected"
+            onClick={chapterLink}
             className="down"
             aria-label={ja ? "次のセクションへ" : "Next section"}
           >

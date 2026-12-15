@@ -218,7 +218,9 @@ async function exercise(browser, lang, width, height) {
     await page.waitForURL(origin + path + "#contact");
     await page.waitForFunction(() => {
       const r = document.querySelector("#contact .notice").getBoundingClientRect();
-      return r.top > 0 && r.bottom < innerHeight;
+      return r.top > 0 && r.bottom < innerHeight &&
+        document.querySelector(".passage").hidden &&
+        Math.abs(document.querySelector("#contact").getBoundingClientRect().top) < 2;
     });
     await page.locator("#contact .template-actions a").click({ trial: true });
     await page.waitForFunction(() => Math.abs(document.querySelector("#contact").getBoundingClientRect().top) < 3);

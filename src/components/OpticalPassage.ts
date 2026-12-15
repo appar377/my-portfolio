@@ -68,13 +68,16 @@ void main() {
   vec3 sun = mix(vec3(.8,.93,1.),vec3(1.,.86,.69),warm);
   float daylight = (route > .5 && route < 2.5) ? 1. : 0.;
   if (route > 2.5) blue = vec3(.035,.19,.91);
-  vec3 base = mix(vec3(.018,.055,.125),vec3(.35,.48,.67),daylight);
+  vec3 base = mix(vec3(.018,.055,.125),vec3(.165,.254,.385),daylight);
   vec3 glass = base + blue*(.06+.17*pool+.15*cut+.13*grazing+.04*flutes);
   glass += mix(blue,milk,.56)*(.1+.34*pool)*(.44+.56*cos(band-1.8));
-  glass += milk*(.22*daylight+.12*beam+.26*groove*(pool+.27)+.21*spark);
+  glass += milk*(.094*daylight+.12*beam+.26*groove*(pool+.27)+.21*spark);
   glass += sun*(.76*lip+.54*thin+.11+.69*spark+.28*beam+.29*core)*pool;
   glass += sun*(.88*core+.20*line(rim-.11,.015));
   glass += blue*.24*line(rim,.41);
+  // Preserve a faint warm-white studio reflection on the daylight passes.
+  glass = mix(glass,vec3(dot(glass,vec3(.28,.59,.13))),.43*daylight);
+  glass = glass / (vec3(1.) + .12 * max(glass-.35,vec3(0.)));
   float nearLip = smoothstep(0.,.26,(edge-r)/max(.12,edge));
   float border = smoothstep(-.034,.031,rim);
   float alpha = nearLip*border*travel.w;

@@ -7,6 +7,7 @@ import { X, ArrowUpRight } from "lucide-react";
 import type { Locale } from "@/i18n/routing";
 import { navigationItems } from "@/content/navigation";
 import SettingLang from "./SettingLang";
+import { chapterLink } from "./chapterLink";
 import BrandMark from "./BrandMark";
 
 // Use a document fragment on the home page so a hashchange also updates
@@ -20,7 +21,12 @@ function NavigationLink({
   close?: () => void;
 }) {
   if (href.startsWith("#")) {
-    return <a href={href} onClick={close}>{children}</a>;
+    return (
+      <a href={href} onClick={(event) => {
+        close?.();
+        chapterLink(event);
+      }}>{children}</a>
+    );
   }
   return (
     <Link href={href} onClick={close} aria-current={current ? "page" : undefined}>
