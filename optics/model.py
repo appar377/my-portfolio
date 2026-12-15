@@ -130,10 +130,10 @@ def film(name, width, height, outer, center, mobile=False):
             y += protect*max(0,760-y)*.91
         roll += (1-.43*arch*rest)*twist*(.83*sin(a+.16)+.34*sin(b+.76)+.13*sin(1.69*u-4*p+.23))
         roll = 1.4*roll/sqrt(1.65+.59*roll*roll)
-        r *= 1+.153*sin(b+.34)+.11*cos(.5*u-p)-.085*arch+.09*(1-arch)
+        r *= 1+.156*sin(b+.34)+.135*cos(.5*u-p)-.071*arch+.18*(1-arch)
         return x,y,z,r,roll,twist,a,b,p
 
-    def geometry(phase):
+    def weave(phase):
         guide_points = [spine(i/30,phase) for i in range(N+1)]
         # Filter the centreline and tangent together to avoid a kink when
         # the breeze pushes one part toward its clearance limit.
@@ -169,7 +169,7 @@ def film(name, width, height, outer, center, mobile=False):
                 v=2*j/(M-1)-1
                 ox,oz=ox-cx,oz-cz
                 # A second, smaller wave runs along the loose edges.
-                curl=r*(v*v)*(.14*sin(1.95*u-4*p-1.38*v)+.062*cos(3.05*u-5*p+2.8*v))
+                curl=r*(v*v)*(.20*sin(1.95*u-4*p-1.38*v)+.09*cos(3.05*u-5*p+2.8*v))
                 oz += .75*curl
                 xx,yy=x+ax*ox+bx*oz, y+ay*ox+by*oz+curl
                 def plus(val,spread=42):
@@ -180,12 +180,29 @@ def film(name, width, height, outer, center, mobile=False):
                     yy += train*plus(793-yy,54)*(.5+.5*(460-xx)/sqrt((460-xx)**2+60**2))
                     yy += plus(504-yy)*(.5+.5*(266-xx)/sqrt((266-xx)**2+36**2))
                 else:
-                    yy += plus(96-yy)
+                    yy += plus(94-yy)
                     yy += exp(-((u-16.15)/2.01)**4)*plus(643-yy,76)*(.5+.5*(1285-xx)/sqrt((1285-xx)**2+68**2))
                     xx += plus(738-xx,91)*exp(-((u-12.3)/2.86)**4)
                     yy += plus(658-yy)*(.5+.5*(475-xx)/sqrt((475-xx)**2+67**2))*exp(-((u-3.2)/2.82)**4)
                 yield world(xx,yy,z+bz*oz)
-    base = list(geometry(0.))
+    def geometry(phase):
+        # Relax the two selvages lengthwise. Widen the smoothing kernel near
+        # tight inside bends, so the two surfaces meet in a soft, rolling fold.
+        from itertools import accumulate
+        grid=list(weave(phase))
+        for radius in (9, 11, 9):
+            for j in range(M):
+                v=2*j/(M-1)-1
+                k=round(4+radius*v*v)
+                rows=grid[j::M]
+                px,py,pz=[list(accumulate(axis,initial=0)) for axis in zip(*rows)]
+                for i in range(k,N+1-k):
+                    lo,hi=i-k,i+k+1
+                    grid[i*M+j]=((px[hi]-px[lo])/(2*k+1),
+                                 (py[hi]-py[lo])/(2*k+1),
+                                 (pz[hi]-pz[lo])/(2*k+1))
+        return grid
+    base = geometry(0.)
     faces = []
     for i in range(N):
         for j in range(M-1):

@@ -59,6 +59,8 @@ struct Film {
     vector<vector<Pose>> wave;
     vector<Patch> near,far;
     vector<V> surface,scratch,soft;
+    vector<V> path;
+    float narrow=1e5f;
     string name;
     explicit Film(string id):mobile(id=="tall"),name(id) {
         ifstream f("render/"+name+".mesh",ios::binary);
@@ -154,6 +156,7 @@ struct Film {
         for(int j=0;j<=36;j++){
             int i=j%36;
             auto p=track[i]*.54f+(track[(i+35)%36]+track[(i+1)%36])*.23f;
+            path.push_back(p);
             for(auto& vertex:wave[i]){
                 auto delta=vertex.p-p;
                 clearance=min(clearance,hypotf(delta.x,delta.y));
@@ -177,6 +180,13 @@ struct Film {
                          cubic(a[i].n,b[i].n,c[i].n,d[i].n,weight).unit()};
         }
 
+        auto aim=cubic(path[(key+35)%36],path[key],path[key+1],path[(key+2)%36],weight);
+        float clear2=w*w;
+        for(auto& vertex:vertices){
+            auto delta=vertex.p-aim;
+            clear2=min(clear2,delta.x*delta.x+delta.y*delta.y);
+        }
+        narrow=min(narrow,sqrtf(clear2));
         fill(near.begin(),near.end(),Patch{});
         fill(far.begin(),far.end(),Patch{});
         for(auto [ia,ib,ic]:tessellation){
@@ -265,15 +275,19 @@ struct Film {
         float sapphire=lobe((pos.x-orb.center.x)/(110.f*(mobile?.61f:1.f)))*
                        lobe((pos.y-orb.center.y)/(230.f*(mobile?.61f:1.f)));
         float veil=smooth((t+.001f)/.095f)*smooth((1.001f-t)/.098f);
-        float falloff=(.25f+.75f*veil);
+        float falloff=(.15f+.85f*veil);
+        float line=wrap(t*39.82f+.31f*sinf(s*1.32f+2*phase)+.66f*cosf(t*13),.036f+.031f*width);
+        float shot=wrap(.72f*s-2*phase+.67f*sinf(s-2*phase)+t*3.16f+.26f,.188f);
+        float crimp=wrap(.92f*s-2*phase-.49f*cosf(s-2*phase)+t*3.16f+1.72f,.31f);
         float flute=wrap(.26f*thread+.71f*s-2*phase+.6f*sinf(4*t+.91f*s),.12f);
         float back=sat((-g.depth-45)/(mobile?165.f:300.f));
-        float transmission=sat((.21f+.46f*gauze+.32f*pearl+.16f*strong+.1f*hem+.09f*wave+.07f*bounce+.13f*flute)*falloff);
+        float transmission=sat((.21f+.46f*gauze+.32f*pearl+.16f*strong+.1f*hem+.09f*wave+.07f*bounce+.13f*flute+.035f*shot+.21f*line)*falloff);
         V radiance=V{.017f,.057f,.162f}+V{.052f,.174f,.71f}*(sapphire*.53f);
         radiance=radiance+ice*(pearl*.66f+.17f*luster)+pearlLight*(spark*1.12f);
         radiance=radiance+V{.29f,.51f,1}*(.18f*(1.f-wave)*fold)+V{1.f,.91f,.75f}*(.94f*pool*(wave+.61f*bounce)*(.61f+.65f*fold+.23f*flute));
         radiance=radiance*(.93f-.20f*back-.14f*crossing)+V{.46f,.69f,1.f}*(.28f*flute+.10f*warp);
-        radiance=radiance+V{.51f,.74f,1.f}*(hem*.32f);
+        radiance=radiance+V{.51f,.74f,1.f}*(hem*.25f)+V{.35f,.78f,1.0f}*(.42f*line*(.48f+.85f*crimp)+.18f*shot*(fold+.13f));
+        radiance=radiance+V{.76f,.68f,1.f}*(.21f*crimp*(.54f*fine+pleat+warp));
         auto expose=[](float c){
             return 255.f*(1-expf(-1.36f*max(0.f,c)));};
         V cl={expose(radiance.x),expose(radiance.y),expose(radiance.z)};
@@ -305,7 +319,7 @@ struct Film {
             surface[i]=lightSilk(a,near[i],x,y,phase,frame);
         }
         // Diffuse energy from the bright crests and the shallow foreground.
-        int r=mobile?4:7;
+        int r=mobile?4:8;
         diffuse(surface,scratch,r,1);
         diffuse(scratch,soft,r,w);
         diffuse(soft,scratch,r,1);
@@ -321,7 +335,8 @@ struct Film {
                 for(int d:{-1,1,-w,w})if(abs(near[i+d].depth-hit.depth)>68.f)blend=max(blend,.29f);
             }
             V a=mix(surface[i],soft[i],sat(blend));
-            V glow=soft[i]*(.117f*sat((soft[i].z-70)/130.f));
+            // Compress the scattered highlights over a dark base before diffusion.
+            V glow=soft[i]*(.135f*sat((soft[i].z-70)/130.f));
             a=a+glow;
             const float k=y/float(h);
             if(k>.78f && hit.depth<-9999){
@@ -397,6 +412,8 @@ struct Film {
             }
             if(!test && fwrite(pixels.data(),3,w*h,stdout)!=size_t(w*h))throw runtime_error("encoder");
         }
+        cerr<<"SILK_SIGHT "<<name<<" minimum free radius "<<narrow<<"\n";
+        if(narrow<(mobile?29.f:58.f))throw runtime_error("interpolated lens");
     }
 };
 int main(int argc,char** argv){
