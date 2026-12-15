@@ -27,13 +27,13 @@ export const copy = {
       "実装したこと"
     ],
     guideHead: "動く画面で、一緒に確かめます。",
-    guideIntro: "いつもの手順で試せるように、最初に「誰が、何をできたら完成か」を決めます。",
+    guideIntro: "最初に「誰が、何をできたら完成か」を決めます。",
     quality: [
       "品質管理とAIの使い方",
-      "AIは調査やコードの下書き、テスト項目の洗い出しを補助します。仕様を決め、コードをレビューし、完成の条件を満たしたか確認するのは人です。"
+      "入力ミスや通信が途切れたときの動きもテストします。AIは調査やコードの下書き、テスト項目の洗い出しを補助します。仕様を決め、コードをレビューし、完成の条件を満たしたか確認するのは人です。"
     ],
     guideLink: "開発の進め方を見る",
-    briefLink: "お問い合わせ・整理シートを見る",
+    briefLink: "依頼内容の整理シートを見る",
     sheetName: "依頼内容の整理シート",
     sheetTitle: "まず、困っている作業をひとつ。",
     sheetLead: "ひな形をコピーするか、テキストで保存して、お手元で書き込んでください。決まっていない項目は空欄で構いません。",
@@ -84,24 +84,20 @@ export const copy = {
       {
         short: "範囲を決める",
         name: "変えるところを決める",
-        body: "いまの手順を一緒にたどり、変えたいところと残したいところを整理します。着手前に、担当範囲と完成の条件を決めます。"
+        body: "着手前に、担当範囲と完成の条件を決めます。"
       },
       {
         short: "画面を試す",
         name: "途中の画面を試す",
-        body: "機能を少しずつつくり、実際に動く画面で操作を確かめます。入力を間違えたときや、通信が途切れたときの動きもテストします。"
+        body: "プレビューで実際の操作を確かめます。"
       },
       {
         short: "確認して納品",
         name: "いつもの手順で確認し、納品する",
-        body: "最初に決めた条件に沿って、一緒に操作を確認します。変更点、テスト結果、運用上の注意点をまとめてお渡しします。"
+        body: "変更点とテスト結果をお渡しします。"
       }
     ],
-    note: "写真はイメージです。顧客名や実際の業務画面は掲載していません。",
-    featured: [
-      "在庫検索と写真の再送機能を実装。",
-      "自動処理の進み具合を画面で確認。"
-    ]
+    note: "写真はイメージです。顧客名や実際の業務画面は掲載していません。"
   },
   en: {
     title: [
@@ -130,10 +126,10 @@ export const copy = {
       "What we built"
     ],
     guideHead: "Review working software together.",
-    guideIntro: "First, we agree on what each person needs to be able to do. That gives us a real workflow to test together.",
+    guideIntro: "First, we agree on who needs to do what before the work is complete.",
     quality: [
       "Quality checks and AI",
-      "AI helps with research, code drafts and test ideas. People decide what to build, review the code and check that the work meets the agreed criteria."
+      "We test invalid inputs and lost connections. AI helps with research, code drafts and test ideas. People decide what to build, review the code and check that the work meets the agreed criteria."
     ],
     guideLink: "See how we work",
     briefLink: "Contact and project worksheet",
@@ -187,23 +183,19 @@ export const copy = {
       {
         short: "Set the scope",
         name: "Agree on what to change",
-        body: "We walk through your current workflow, decide what to change and what to keep, and agree on scope and acceptance criteria before work begins."
+        body: "We agree on the scope and acceptance criteria before work begins."
       },
       {
         short: "Try the preview",
         name: "Try a working version",
-        body: "We build in small steps and review a working preview with you. We also test what happens when someone makes a mistake or the network drops."
+        body: "You try the actual workflow in a working preview."
       },
       {
         short: "Check and hand over",
         name: "Check the workflow and hand over",
-        body: "We test the agreed steps together and hand over a summary of changes, test results and operating notes."
+        body: "We hand over a summary of changes and test results."
       }
     ],
-    note: "Illustrative photography. Client names and private screens are not shown.",
-    featured: [
-      "Search inventory and retry failed photo uploads.",
-      "Start a task and check its progress on screen."
-    ]
+    note: "Illustrative photography. Client names and private screens are not shown."
   }
 } as const;

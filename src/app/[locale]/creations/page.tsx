@@ -14,7 +14,7 @@ export default async function Creations({ params }: LocalePageProps) {
   return (
     <div className="inner-page page-width work-page">
       <h1>{c.indexHead}</h1>
-      <WorkExplorer locale={locale} labels={c.filters} summaries={c.featured} />
+      <WorkExplorer locale={locale} labels={c.filters} />
       <div className="work-foot">
         <p className="small">{c.note}</p>
         <LineLink href={`/${locale}/services`}>{c.svcLink}</LineLink>

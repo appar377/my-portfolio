@@ -39,9 +39,10 @@ test("published records have verifiable content, real local screens and safe lin
     }
     for (const screen of app.screens) {
       assert.ok(
-        existsSync(`public${screen.src}`),
+        existsSync(`src/content/archive${screen.src}`),
         `Missing screen ${screen.src}`,
       );
+      assert.equal(existsSync(`public${screen.src}`), false);
       assert.ok(screen.width > 0 && screen.height > 0);
     }
     for (const link of app.links)

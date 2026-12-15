@@ -118,6 +118,7 @@ export default function Header({ locale }: { locale: Locale }) {
         </nav>
         <div className="header-controls">
           <SettingLang locale={locale} onNavigate={closeMenu} />
+          <noscript><a className="menu-fallback" href="#footer-nav">{c.menu}</a></noscript>
           <button
             className="menu-toggle"
             ref={toggle}

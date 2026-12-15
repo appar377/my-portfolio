@@ -253,6 +253,8 @@ async function comparison(name,source,actual,w,h) {
   const raw={width:w,height:h,channels:3};
   await sharp(overlay,{raw}).png().toFile("review/"+name+"-overlay.png");
   await sharp(delta,{raw}).png().toFile("review/"+name+"-diff.png");
+  await preview(name+"-diff",await sharp(delta,{raw}).png().toBuffer());
+  await preview(name+"-overlay",await sharp(overlay,{raw}).png().toBuffer());
   await writeFile("review/"+name+"-reference.png",image);
   const pair = await sharp({create:{width:w*2+8,height:h,channels:3,background:"#bbb"}})
     .composite([{input:image,left:0,top:0},{input:actual,left:w+8,top:0}])
@@ -309,6 +311,132 @@ async function references(){
       await view(page,name+"-"+key,false,true,1000);
     }
     await page.close();
+  }
+}
+
+// A six-panel desktop study and two portrait panels accompany the hero.
+async function editorialComparisons() {
+  const panels = [
+    ["home", 7, 7, ""], ["work",660,7,"/creations"],
+    ["detail",7,405,"/creations/business-web-mobile"], ["services",660,405,"/services"],
+    ["guide",7,803,"/about"],["contact",660,803,"/contact"],
+    ["mobile-work",515,0,"/creations"],["mobile-guide",1030,0,"/about"],
+  ];
+  for (const [name,left,top,suffix] of panels) {
+    const mobile = name.startsWith("mobile");
+    const width = mobile?506:645, height = mobile?1024:390;
+    const scale = mobile?1:2;
+    const page=await browser.newPage({ viewport:{width:width*scale,height:height*scale},
+      deviceScaleFactor:1, reducedMotion:"reduce", locale:"ja-JP" });
+    observe(page);
+    await open(page,"/ja"+suffix);
+    if (!suffix) {
+      await page.emulateMedia({reducedMotion:"no-preference"});
+      await page.waitForFunction(()=>document.querySelector("video")?.readyState>=2);
+      await page.locator("video").evaluate(v=>{v.pause();v.currentTime=0;});
+    }
+    await page.waitForTimeout(140);
+    const actual = await view(page,"spread-"+name);
+    const shot = await sharp(actual).resize(width,height).png().toBuffer();
+    const basePanel = await sharp(ref(mobile?"mobile":"artboard")).extract({left,top,width,height}).removeAlpha().png().toBuffer();
+    const pair = await sharp({create:{width:2*width+8,height,channels:3,background:"#a4adba"}})
+      .composite([{input:basePanel,left:0,top:0},{input:shot,left:width+8,top:0}]).png().toBuffer();
+    await writeFile("review/spread-"+name+"-pair.png",pair);
+    await preview("spread-"+name+"-pair",pair,2*width+8);
+    const a=await sharp(basePanel).raw().toBuffer(), b=await sharp(shot).removeAlpha().raw().toBuffer();
+    assert.equal(a.length,b.length);
+    const overlay=Buffer.alloc(a.length), diff=Buffer.alloc(a.length);
+    for(let i=0;i<a.length;i++) {overlay[i]=Math.round((a[i]+b[i])/2);diff[i]=Math.abs(a[i]-b[i]);}
+    const raw={width,height,channels:3};
+    await sharp(overlay,{raw}).png().toFile("review/spread-"+name+"-overlay.png");
+    await sharp(diff,{raw}).png().toFile("review/spread-"+name+"-diff.png");
+    await page.close();
+  }
+}
+async function testFilteredResults(lang, width) {
+  const page=await browser.newPage({viewport:{width,height:width===390?844:900},reducedMotion:"reduce"});
+  observe(page);
+  await open(page,"/"+lang+"/creations");
+  const links = page.locator(".work-list a");
+  const labels = async () => links.evaluateAll(all => all.map(link => [
+    link.pathname.split("/").at(-1),link.querySelector(".work-name").textContent,link.querySelector(".work-deck").textContent,
+  ]));
+  const initial = await labels();
+  assert.equal(initial.length,6);
+  assert.equal(new Set(initial.map(item=>item[2])).size,6);
+  assert.match(initial[5][2],/対戦|match/);
+  const groups=[[0,3],[1,4],[2],[5],[0,1,2,3,4,5]];
+  for(const [i,ids] of groups.entries()){
+    await page.locator(".filters button").nth((i+1)%5).click();
+    await page.waitForFunction(n=>document.querySelectorAll(".work-list a").length===n,ids.length);
+    assert.deepEqual(await labels(),ids.map(index=>initial[index]));
+    assert.ok((await page.locator(".front-print").getAttribute("href")).endsWith("/"+initial[ids[0]][0]));
+    if (i===3 && (width===390||width===1440)) await view(page,width+"-"+lang+"-game",true,true,940);
+    for (const locator of [links.first(),page.locator(".work-foot .line-link")]) {
+      await locator.click({trial:true,timeout:2000});
+      assert.equal(await locator.evaluate(link=>{
+        const box=link.getBoundingClientRect();
+        return document.elementFromPoint(box.x+box.width/2,box.y+box.height/2)?.closest("a")===link;
+      }),true,"Filtered item or service link obscured at "+width);
+    }
+  }
+  await page.close();
+}
+async function fallbackChecks(){
+  for (const width of [390,1440]) {
+    await check("refused autoplay "+width, async()=>{
+      const page=await browser.newPage({viewport:{width,height:width===390?844:900}});
+      await page.addInitScript(()=>{
+        const play=HTMLMediaElement.prototype.play;
+        let first=true;
+        HTMLMediaElement.prototype.play=function(){
+          if(first){first=false;return Promise.reject(new DOMException("Autoplay denied","NotAllowedError"));}
+          return play.call(this);
+        };
+      });
+      await open(page,"/ja");
+      await page.waitForSelector('.prologue[data-fallback="true"]');
+      await page.evaluate(()=>scrollTo({top:40,behavior:"instant"}));
+      await page.waitForTimeout(150);
+      assert.equal(await page.locator(".prologue").getAttribute("data-entered"),"false");
+      await page.locator(".film-title a").click({trial:true});
+      await page.locator(".toggle-film").click();
+      await page.waitForFunction(()=>!document.querySelector("video").paused);
+      await page.close();
+    });
+  }
+  for (const lang of ["ja","en"]) {
+    await check("no script touch menu and download "+lang,async()=>{
+      const page=await browser.newPage({javaScriptEnabled:false,viewport:{width:390,height:844}});
+      await page.goto(base+"/"+lang);
+      assert.equal(await page.locator(".menu-toggle:visible,.film-control:visible,.template-actions button:visible").count(),0);
+      await page.locator(".menu-fallback").click();
+      await page.waitForURL(base+"/"+lang+"#footer-nav");
+      await page.locator("#footer-nav a").last().click();
+      await page.waitForURL(base+"/"+lang+"/contact");
+      assert.ok(await page.locator("a[download]").isVisible());
+      await page.close();
+    });
+    for (const [w,h] of [[667,375],[844,390],[720,450],[1366,640],[1440,720]]) {
+      await check("landscape CTA "+lang+" "+w,async()=>{
+        const page=await browser.newPage({viewport:{width:w,height:h},reducedMotion:"no-preference"});
+        observe(page);
+        await open(page,"/"+lang);
+        await page.waitForFunction(()=>document.querySelector("video").currentTime>0);
+        const action=page.locator(".film-title .line-link");
+        if(w===844&&lang==="ja")await view(page,"landscape",false,true);
+        await action.scrollIntoViewIfNeeded();
+        await page.waitForTimeout(180);
+        assert.equal(await action.evaluate(el=>+getComputedStyle(el).opacity),1);
+        assert.equal(await page.locator(".film-title").evaluate(el=>+getComputedStyle(el).opacity),1);
+        await action.click();
+        await page.waitForURL(base+"/"+lang+"/creations");
+        await page.close();
+      });
+    }
+    for (const width of [390,701,768,960,961,1024,1440,1920]) {
+      await check("captions, filter links and CTA "+lang+" "+width,()=>testFilteredResults(lang,width));
+    }
   }
 }
 
@@ -518,6 +646,15 @@ async function checkFilm(mobile) {
     }
     await page.evaluate(()=>scrollTo({top:document.querySelector(".prologue").offsetHeight*.23,behavior:"instant"}));
     await page.waitForFunction(()=>Number(getComputedStyle(document.querySelector(".aperture")).opacity)>.1);
+    const scrollState = () => page.evaluate(()=>[scrollY,document.querySelector(".prologue").offsetHeight,
+       document.querySelector(".film").getBoundingClientRect().top,getComputedStyle(document.querySelector(".aperture")).opacity]);
+    const state=await scrollState();
+    await page.locator(".toggle-film").click();
+    await page.waitForFunction(()=>document.querySelector("video").paused);
+    await page.waitForTimeout(130);
+    assert.deepEqual(await scrollState(),state,"Paused scene moved");
+    await page.locator(".toggle-film").click();
+    await page.waitForFunction(()=>!document.querySelector("video").paused);
     await page.evaluate(()=>scrollTo({top:document.body.scrollHeight,behavior:"instant"}));
     await page.waitForFunction(()=>document.querySelector("video").paused);
     await page.evaluate(()=>scrollTo({top:0,behavior:"instant"}));
@@ -536,6 +673,9 @@ async function resilience() {
       await page.route("**/*.mp4",route=>route.abort("failed"));
       await open(page,"/ja");
       await page.waitForFunction(()=>!document.querySelector(".toggle-film"));
+      await page.evaluate(()=>scrollTo({top:40,behavior:"instant"}));
+      await page.waitForTimeout(160);
+      assert.equal(await page.locator(".prologue").getAttribute("data-entered"),"false");
       assert.match(await page.locator(".cinema").evaluate(e=>getComputedStyle(e).backgroundImage),/webp/);
       await page.locator(".film-title a").click();
       await page.waitForURL(base+"/ja/creations");
@@ -598,15 +738,24 @@ async function resilience() {
 try {
   await check("public static HTML, RSC and client chunks",checkPublicBuild);
   await check("reference captures",references);
+  await check("additional page comparisons",editorialComparisons);
   for(const [w,h] of widths)await layouts(w,h);
   for(const lang of ["ja","en"]) for(const mobile of [false,true]) await journeys(lang,mobile);
   for(const mobile of [false,true]) await checkFilm(mobile);
   await resilience();
+  await fallbackChecks();
   await reviewRedirects();
   await boundaries();
   await check("submission disabled on isolated server",async()=>{
     const res=await fetch(base+"/api/contact",{method:"POST"});
     assert.equal(res.status,503);
+  });
+  await check("old screenshots stay in the archive",async()=>{
+    for (const path of ["v12/home-ja-reference.png","v12/home-en-reference.png","v12/project-en-reference.png","v3/portfolio-v2.1.webp",
+      ...products.slice(0,3).map(id=>"studio/"+id+".svg")]) {
+      const res=await fetch(base+"/images/"+path);
+      assert.equal(res.status,404);
+    }
   });
   await check("external repository link",async()=>{
     const url="https://github.com/appar377/my-portfolio";

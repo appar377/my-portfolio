@@ -7,9 +7,9 @@ import type { Locale } from "@/i18n/routing";
 import { entries, filters, type Filter } from "@/content/work-index";
 import { WorkImage } from "./Editorial";
 
-type Props = { locale: Locale; labels: readonly string[]; home?: boolean; summaries?: readonly string[] };
+type Props = { locale: Locale; labels: readonly string[]; home?: boolean };
 
-export default function WorkExplorer({ locale, labels, home = false, summaries }: Props) {
+export default function WorkExplorer({ locale, labels, home = false }: Props) {
   const [filter, setFilter] = useState<Filter>("all");
   const [active, setActive] = useState("");
   const ja = locale === "ja";
@@ -65,7 +65,7 @@ export default function WorkExplorer({ locale, labels, home = false, summaries }
         </Link>
       </div>
       <ul className="work-list" id="results">
-        {available.map((entry, i) => (
+        {available.map((entry) => (
           <li key={entry.id} className={entry.id === front.id ? "active" : undefined}>
             <Link href={route + entry.id}
               onFocus={() => setActive(entry.id)}
@@ -73,7 +73,7 @@ export default function WorkExplorer({ locale, labels, home = false, summaries }
               <span className="work-name">{entry[locale].name}</span>
               <MoveRight className="row-arrow" aria-hidden="true" />
               <ArrowUpRight className="mobile-arrow" aria-hidden="true" />
-              {summaries?.[i] && <span className="work-deck">{summaries[i]}</span>}
+              <span className="work-deck">{entry[locale].caption}</span>
             </Link>
           </li>
         ))}

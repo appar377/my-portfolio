@@ -32,6 +32,16 @@ export default async function LocaleLayout({ children, params }: Props) {
   return (
     <html lang={locale}>
       <body>
+        <noscript>
+          <style>{`
+            html { scroll-behavior: auto; }
+            .site-header { position: absolute; }
+            .film-control, .menu-toggle, .filters, .template-actions button { display: none; }
+            .prologue { height: var(--stage); }
+            .film { position: relative; }
+            .film::after { opacity: 1; background: linear-gradient(transparent 88%, #092144); }
+          `}</style>
+        </noscript>
         <a className="skip-link" href="#main-content">{ja ? "本文へ移動" : "Skip to content"}</a>
         <Header locale={locale} />
         <main id="main-content" tabIndex={-1}>{children}</main>
@@ -40,7 +50,7 @@ export default async function LocaleLayout({ children, params }: Props) {
             <Link className="footer-brand" href={`/${locale}`} aria-label={ja ? "Abocado ホーム" : "Abocado home"}>
               <BrandMark />
             </Link>
-            <nav className="footer-links" aria-label={ja ? "フッターナビゲーション" : "Footer navigation"}>
+            <nav id="footer-nav" className="footer-links" aria-label={ja ? "フッターナビゲーション" : "Footer navigation"}>
               {navigationItems.map(({ path, label }) => (
                 <Link key={path} href={`/${locale}/${path}`}>{label[locale]}</Link>
               ))}

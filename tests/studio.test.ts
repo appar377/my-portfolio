@@ -42,6 +42,7 @@ test("product destinations and status are explicit in both languages", () => {
   ]);
   for (const product of studioProducts) {
     assert.ok(existsSync("src/content/archive/images/studio/" + product.id + ".svg"));
+    assert.equal(existsSync("public/images/studio/" + product.id + ".svg"), false);
     assert.ok(productNotice(product, "en"));
     assert.ok(productNotice(product, "ja"));
   }
@@ -86,7 +87,7 @@ test("the live directory and both languages use the same six client records", ()
     for (const service of copy[locale].services) assert.ok(caseFor(service.work));
     for (const work of entries) {
       assert.ok(existsSync("public/optics/" + work.image + ".webp"));
-      assert.ok(work[locale].name && work[locale].headline && work[locale].summary);
+      assert.ok(work[locale].caption && work[locale].name && work[locale].headline && work[locale].summary);
     }
   }
   assert.match(copy.ja.quality[1],/仕様.*レビュー.*確認するのは人/);

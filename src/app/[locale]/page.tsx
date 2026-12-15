@@ -27,7 +27,7 @@ export default async function Home({ params }: LocalePageProps) {
         <div className="bridge" aria-hidden="true" />
         <section className="page-width home-work" id="selected" tabIndex={-1}>
           <h2>{c.homeWork}</h2>
-          <WorkExplorer home locale={locale} labels={c.filters} summaries={c.featured} />
+          <WorkExplorer home locale={locale} labels={c.filters} />
           <LineLink href={`/${locale}/creations`}>{c.allLink}</LineLink>
         </section>
         <section className="page-width home-services">

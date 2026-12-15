@@ -42,22 +42,24 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
     const draw = () => {
       request = 0;
       if (!active) return;
-      const quiet = reduced.matches || paused;
+      const quiet = reduced.matches || blocked;
       if (dirty) {
         dirty = false;
         const bounds = root.getBoundingClientRect();
         const extra = bounds.height - (root.firstElementChild as HTMLElement).offsetHeight;
-        scroll = quiet ? 0 : clamp(-bounds.top / Math.max(1,extra));
-        depart = quiet ? 0 : ease((-bounds.top-extra)/(bounds.height*.235));
+        const anchored = !quiet && extra > 1;
+        scroll = anchored ? clamp(-bounds.top / extra) : 0;
+        depart = anchored ? ease((-bounds.top-extra)/(bounds.height*.235)) : 0;
         root.style.setProperty("--depart", depart.toFixed(4));
         const near = ease(scroll/.93);
         const peek = ease((scroll-.10)/.56);
         root.style.setProperty("--approach", near.toFixed(4));
         root.style.setProperty("--peek", peek.toFixed(4));
-        root.style.setProperty("--turn", ease((scroll-.46)/.54).toFixed(4));
+        root.style.setProperty("--turn", ease((scroll-.42)/.42).toFixed(4));
+        root.style.setProperty("--dissolve", ease((scroll-.29)/.37).toFixed(4));
         root.style.setProperty("--bend", (Math.sin(scroll*Math.PI)*.94).toFixed(4));
         root.style.setProperty("--wash", ease((scroll-.62)/.38).toFixed(4));
-        root.dataset.entered = String(scroll > .65);
+        root.dataset.entered = String(scroll > .58);
       }
       const t = (video.currentTime % 12) / 12;
       const index = Math.floor(t*120) % 120;
@@ -85,7 +87,7 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
     const queue = () => { if (!request && active) request = requestAnimationFrame(draw); };
     const onScroll = () => { dirty = true; queue(); };
     const move = (event: PointerEvent) => {
-      if (event.pointerType !== "mouse" || reduced.matches || paused) return;
+      if (event.pointerType !== "mouse" || reduced.matches || paused || blocked) return;
       mouseX = event.clientX / innerWidth * 2 - 1;
       mouseY = event.clientY / innerHeight * 2 - 1;
       queue();
@@ -157,7 +159,7 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
     } else setPaused(true);
   }
   return (
-    <section className="prologue" ref={stage} data-paused={stopped}>
+    <section className="prologue" ref={stage} data-fallback={blocked}>
       <div className="film">
         <div className="cinema" aria-hidden="true">
           <video ref={film} playsInline muted loop preload="none" disablePictureInPicture hidden={failed} aria-hidden="true" />
