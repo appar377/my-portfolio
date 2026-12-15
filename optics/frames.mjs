@@ -23,6 +23,22 @@ const measure=async(label,port,width,height,kind)=>{
   await page.waitForSelector(".story[data-depth]");
   await page.waitForFunction(()=>document.querySelector("video")?.currentTime>.08);
   await page.evaluate(async()=>{await document.fonts.ready; await Promise.all([...document.images].map(i=>{i.loading="eager";return i.decode()}))});
+  const experiments={
+    reference:"",
+    bareVideo:".aperture,.film-content,.film-tools,.film::before,.film::after,.sapphire{display:none!important}.cinema{background:transparent!important}",
+    mask:".aperture,.film::before,.film::after{display:none!important}.cinema{background:transparent!important}",
+    static:".cinema video{visibility:hidden!important}",
+    stillCamera:".cinema{transform:none!important;will-change:auto!important}",
+    noFilm:".cinema,.film::before,.film::after{display:none!important}",
+    videoFree:".film{visibility:hidden!important}",
+    noGl:".passage{display:none!important}",
+    caption:".chapter-face{background:#f1f7ff!important}.chapter-face>*{visibility:hidden!important}",
+    fixed:".chapter-face{transform:none!important}",
+    simple:".aperture,.film::before,.film::after{display:none!important}.cinema{background:transparent!important}.chapter-face::after,.bridge::before{display:none!important}.chapter-face{background:#f1f7ff!important}",
+    feather:".passage[data-optics=light]::before{mask:none!important;filter:none!important;transform:translate(-20%,-25%) scale(4)!important}.chapter-face{background:#f1f7ff!important}"
+  };
+  const css = experiments[label];
+  if(css)await page.addStyleTag({content:css});
   const cdp=await page.context().newCDPSession(page);
   await cdp.send("Performance.enable");
   async function metrics(){
@@ -41,7 +57,7 @@ const measure=async(label,port,width,height,kind)=>{
     const logs=[],busy=[],changes=[];
     const long = new PerformanceObserver(list=>{for(const e of list.getEntries())busy.push([Math.round(e.startTime),Math.round(e.duration)])});
     long.observe({type:"longtask"});
-    const shifts=new PerformanceObserver(list=>{for(const e of list.getEntries())if(!e.hadRecentInput)changes.push(e.value)});
+    const shifts=new PerformanceObserver(list=>{for(const e of list.getEntries())if(!e.hadRecentInput)changes.push([+e.value.toFixed(3),Math.round(scrollY),e.sources.map(s=>s.node?.className||s.node?.tagName||null)])});
     shifts.observe({type:"layout-shift"});
     const delay=()=>new Promise(next=>requestAnimationFrame(next));
     const quality=()=>{const e=video.getVideoPlaybackQuality();return [e.totalVideoFrames,e.droppedVideoFrames];};
@@ -65,14 +81,14 @@ const measure=async(label,port,width,height,kind)=>{
       logs.push({name,duration:Math.round(previous-begin),from:Math.round(from),to:Math.round(to),frames:count,
         fps:+(1000*count/(previous-begin)).toFixed(1),p50:times[Math.floor(count*.5)],p95:times[Math.floor(count*.95)],max:times.at(-1),over34:times.filter(t=>t>34).length,over50:times.filter(t=>t>50).length,media:[v[0]-base[0],v[1]-base[1]],events});
     };
-    await run("idle",0,0,850);
+    await run("idle",0,0,410);
     for(let [i,[a,b]] of distances.entries()) {
-      if(kind==="light" && i>=2)break;
+      if(i>=2)break;
       if(i===0){await run("approach",a,b-innerHeight,ms);await run("work",b-innerHeight,b,ms*1.5);}
       else await run(["work","services","guide","contact"][i],a,b,ms*1.5);
     }
-    const start=positions[kind==="light"?1:3];
-    await run("back",start,0,kind==="light"?1800:3600);
+    const start=positions[1];
+    await run("back",start,0,1990);
     await run("rest",0,0,360);
     long.disconnect();shifts.disconnect();
     return {logs,changes,busy,mode:passage.dataset.optics||"none",positions,viewport:[innerWidth,innerHeight],finalY:scrollY};
@@ -82,15 +98,15 @@ const measure=async(label,port,width,height,kind)=>{
   const record={label,kind,width,...trace,costs,errors};
   results.push(record);
   console.log("FRAMES",label,width,kind,trace.mode,JSON.stringify(trace.logs.map(s=>[s.name,s.frames,s.fps,s.p95,s.max,s.over34,s.over50,s.media])));
-  console.log("COSTS",label,width,kind,JSON.stringify([costs,trace.busy.length,Math.max(0,...trace.busy.map(e=>e[1])),trace.changes.reduce((a,b)=>a+b,0),trace.finalY,errors.length]));
+  console.log("COSTS",label,width,kind,JSON.stringify([costs,trace.busy.length,Math.max(0,...trace.busy.map(e=>e[1])),trace.changes.reduce((a,b)=>a+b[0],0),trace.changes.sort((a,b)=>b[0]-a[0]).slice(0,3),trace.finalY,errors.length]));
   await page.close();
   assert.equal(errors.length,0);
 };
 try{
-  for(const [w,h] of [[1440,900],[390,844]]){
+  for(const [w,h] of [[1440,900]]){
     for(const kind of ["auto","light"]){
-      for(const arg of process.argv.slice(2)){
-        const [label,port]=arg.split(":");
+      for(const label of kind==="auto"?["reference","bareVideo","mask","static","stillCamera","noFilm","videoFree","noGl","caption","fixed","simple","reference"]:["reference","feather"]){
+        const port=3078;
         await measure(label,port,w,h,kind);
         await writeFile("timings/frames.json",JSON.stringify({version:browser.version(),results},null,2));
       }
