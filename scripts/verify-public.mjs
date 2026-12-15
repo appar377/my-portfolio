@@ -221,6 +221,10 @@ async function exercise(browser, lang, width, height) {
       return r.top > 0 && r.bottom < innerHeight;
     });
     await page.locator("#contact .template-actions a").click({ trial: true });
+    await page.waitForFunction(() => Math.abs(document.querySelector("#contact").getBoundingClientRect().top) < 3);
+    const alt = lang === "ja" ? "/en" : "/ja";
+    assert.equal(await page.locator(".site-footer .language-switch a:not([aria-current])")
+      .getAttribute("href"), alt + "#contact");
     await capture(page, name + "-last");
     await page.goto(origin + path, { waitUntil: "domcontentloaded" });
     await ready(path);

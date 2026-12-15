@@ -1180,7 +1180,7 @@ async function storyTurns(width, height, lang) {
     assert.deepEqual(steps.map(([name]) => name), ["work", "services", "guide", "contact"]);
     assert.equal(await page.locator("#contact .brief li").count(), 5);
     assert.equal(await page.locator("#contact input, #contact form").count(), 0);
-    const capture = lang === "ja" && (width === 390 || width === 1440);
+    const capture = width === 390 || width === 1440;
     const frame = "turn-" + tag + "-";
     const pose = () => page.locator(".sapphire").evaluate((el) => {
       const r = el.getBoundingClientRect();
@@ -1201,7 +1201,7 @@ async function storyTurns(width, height, lang) {
       await seek(t);
       poses.push(await pose());
       clocks.push(await page.locator("video").evaluate((el) => [+el.currentTime.toFixed(4), el.paused]));
-      if (capture && t > 0 && t < 11) await view(page, frame + t * 10, false, true, 940);
+      if (capture && t > 0 && t < 11) await view(page, frame + t * 10, false, lang === "ja", 940);
     }
     assert.ok(poses[1][2] > poses[0][2] * 1.4, "No foreground pass");
     assert.ok(poses[3][2] < poses[0][2] * 0.96, "No retreat");
@@ -1246,7 +1246,7 @@ async function storyTurns(width, height, lang) {
       }
       marks.push([id, first.bottom, middle.front, late.bottom, middle.fold]);
       await moveTo(y);
-      if (capture) await view(page, frame + id, false, true, 940);
+      if (capture) await view(page, frame + id, false, lang === "ja", 940);
     }
     console.log("CHAPTERS", tag, JSON.stringify({ poses, marks }));
     assert.ok(continuous, "Loop jump " + JSON.stringify(poses));
@@ -1276,6 +1276,52 @@ async function storyTurns(width, height, lang) {
     await page.waitForURL(base + root + "#contact");
     await ready(page);
     assert.equal(await page.locator("#contact .brief li").count(), 5);
+    const visible = () => page.waitForFunction(() => {
+      const rect = document.querySelector("#contact .notice").getBoundingClientRect();
+      return rect.top >= 0 && rect.bottom < innerHeight;
+    });
+    await visible();
+    const switcher = page.locator(".site-footer .language-switch a:not([aria-current])");
+    const alt = lang === "ja" ? "/en" : "/ja";
+    assert.equal(await switcher.getAttribute("href"), alt + "#contact");
+    await switcher.click();
+    await page.waitForURL(base + alt + "#contact");
+    await ready(page);
+    await page.waitForSelector(".story[data-depth]");
+    await visible();
+    assert.equal(await page.locator("html").getAttribute("lang"), alt.slice(1));
+    assert.ok(await page.locator(".chapter-contact .template-actions a").isVisible());
+  });
+  await check("moving chapter focus order " + tag, async () => {
+    await open(page, root);
+    await page.waitForSelector(".story[data-depth]");
+    await moveTo(await page.locator("#contact").evaluate((e) => e.getBoundingClientRect().top + scrollY));
+    await page.locator("#contact .sheet-link").focus();
+    const hit = async (selector) => {
+      await page.waitForFunction((selector) => {
+        const el = document.activeElement;
+        if (!el?.matches(selector) || !el.matches(":focus-visible")) return false;
+        const r = el.getBoundingClientRect();
+        const front = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+        return r.y >= 0 && r.bottom <= innerHeight && el.contains(front) &&
+          getComputedStyle(el).outlineStyle !== "none";
+      }, selector, { timeout: 3200 });
+    };
+    for (const target of [
+      ".home-guide .line-link",
+      ".home-services .task-links a:last-child",
+      ".home-services .task-links a:nth-child(2)",
+      ".home-services .task-links a:first-child",
+      ".home-services .kicker",
+      ".home-work > .line-link",
+    ]) {
+      await page.keyboard.press("Shift+Tab");
+      await hit(target);
+    }
+    await page.keyboard.press("Tab");
+    await hit(".home-services .kicker");
+    if (lang === "ja" && (width === 1440 || width === 390))
+      await view(page, "keyboard-" + tag, false, true, 920);
   });
   await page.close();
 }

@@ -2,12 +2,32 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { X, ArrowUpRight } from "lucide-react";
 import type { Locale } from "@/i18n/routing";
 import { navigationItems } from "@/content/navigation";
 import SettingLang from "./SettingLang";
 import BrandMark from "./BrandMark";
+
+// Use a document fragment on the home page so a hashchange also updates
+// both locale links. Other pages retain normal Next.js routing.
+function NavigationLink({
+  href, current, children, close,
+}: {
+  href: string;
+  current: boolean;
+  children: ReactNode;
+  close?: () => void;
+}) {
+  if (href.startsWith("#")) {
+    return <a href={href} onClick={close}>{children}</a>;
+  }
+  return (
+    <Link href={href} onClick={close} aria-current={current ? "page" : undefined}>
+      {children}
+    </Link>
+  );
+}
 
 export default function Header({ locale }: { locale: Locale }) {
   const pathname = usePathname();
@@ -105,13 +125,9 @@ export default function Header({ locale }: { locale: Locale }) {
           className="desktop-nav"
         >
           {navigationItems.map(({ path, label }) => (
-            <Link
-              href={destination(path)}
-              key={path}
-              aria-current={isCurrent(path) ? "page" : undefined}
-            >
+            <NavigationLink href={destination(path)} key={path} current={isCurrent(path)}>
               {label[locale]}
-            </Link>
+            </NavigationLink>
           ))}
         </nav>
         <div className="header-controls">
@@ -145,18 +161,18 @@ export default function Header({ locale }: { locale: Locale }) {
       >
         <div className="mobile-destinations">
           {navigationItems.map(({ path, label }, index) => (
-            <Link
+            <NavigationLink
               href={destination(path)}
               key={path}
-              onClick={closeMenu}
-              aria-current={isCurrent(path) ? "page" : undefined}
+              close={closeMenu}
+              current={isCurrent(path)}
             >
               <span className="menu-number" aria-hidden="true">
                 {index + 1}
               </span>
               <span>{label[locale]}</span>
               <ArrowUpRight size={26} aria-hidden="true" />
-            </Link>
+            </NavigationLink>
           ))}
         </div>
       </nav>

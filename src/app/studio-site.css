@@ -135,7 +135,7 @@ svg {
   outline: 3px solid var(--focus, var(--blue));
   outline-offset: 6px;
 }
-:where(main, section)[tabindex="-1"]:focus {
+:where(main, section, .chapter)[tabindex="-1"]:focus {
   outline: 0;
 }
 .sr-only,
@@ -758,7 +758,7 @@ html[lang="en"] .film-deck {
 .home-services::after {
   content: "";
   position: absolute;
-  inset: 72% -15% auto 29%;
+  inset: 92% -15% auto 29%;
   height: 26%;
   pointer-events: none;
   transform: rotate(10deg);
@@ -2660,7 +2660,11 @@ main {
     display: flex;
     flex-direction: column;
     --shutter: calc((1 - var(--settle, 1)) * 13.6vw);
-    mask-image: linear-gradient(transparent var(--shutter), black calc(var(--shutter) + 3vw));
+    mask-image: linear-gradient(
+      179deg,
+      transparent calc(var(--shutter) + 0.25vw),
+      #000 calc(var(--shutter) + 5.65vw)
+    );
     background: linear-gradient(transparent 0, #092144 6vw, #f5f7fc 17.4vw);
   }
   .story[data-depth] .chapter-work .chapter-face::before {
@@ -2687,7 +2691,6 @@ main {
     padding-block: 0;
   }
   .story[data-depth] .home-services .arch,
-  .story[data-depth] .home-guide .prisms,
   .story[data-depth] .home-sheet .paperweight {
     transform: translate3d(0, calc(-6svh * var(--lift, 0)), 0)
       scale(calc(1 + var(--lift, 0) * 0.078));
@@ -2697,6 +2700,8 @@ main {
   }
   .story[data-depth] .home-guide .prisms {
     transform-origin: 35% 65%;
+    transform: translate3d(0, calc(-1.1svh * var(--lift, 0)), 0)
+      scale(calc(1 + var(--lift, 0) * 0.034));
   }
   .story[data-depth] .home-sheet .paperweight {
     transform-origin: 82% 55%;

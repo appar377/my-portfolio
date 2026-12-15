@@ -10,7 +10,7 @@ import type { ReactNode } from "react";
 
 function Chapter({ name, children }: { name: string; children: ReactNode }) {
   return (
-    <div className={`chapter chapter-${name}`} id={name}>
+    <div className={`chapter chapter-${name}`} id={name} tabIndex={-1}>
       <div className="chapter-lock">
         <div className="chapter-face">{children}</div>
       </div>

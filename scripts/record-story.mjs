@@ -1,0 +1,129 @@
+// Record real Chrome frames on localhost. No cookies, remote pages or inputs.
+import { strict as assert } from "node:assert";
+import { createRequire } from "node:module";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { execFileSync } from "node:child_process";
+
+const load = createRequire(join(process.env.RUNNER_TEMP, "review/package.json"));
+const { chromium } = load("playwright-core");
+const browser = await chromium.launch({ channel: "chrome", headless: true });
+await mkdir("walkthrough", { recursive: true });
+const origin = "http://localhost:3077";
+
+async function capture(width, height) {
+  const phone = width < 500;
+  const dir = join(process.env.RUNNER_TEMP, "walk-" + width);
+  await mkdir(dir, { recursive: true });
+  const page = await browser.newPage({
+    viewport: { width, height },
+    isMobile: phone,
+    hasTouch: phone,
+    locale: "ja-JP",
+    reducedMotion: "no-preference",
+    deviceScaleFactor: 1,
+  });
+  await page.route("**/*", (route) => {
+    const request = route.request();
+    if (request.method() === "GET" && new URL(request.url()).origin === origin)
+      return route.continue();
+    return route.abort();
+  });
+  await page.goto(origin + "/ja", { waitUntil: "load" });
+  await page.waitForSelector(".story[data-depth]");
+  await page.waitForFunction(() => document.querySelector("video").currentTime > 0);
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await Promise.all([...document.images].map((img) => {
+      img.loading = "eager";
+      return img.decode();
+    }));
+    const v = document.querySelector("video");
+    v.pause();
+    await new Promise((done) => {
+      v.addEventListener("seeked", done, { once: true });
+      v.currentTime = 0;
+    });
+  });
+  const client = await page.context().newCDPSession(page);
+  const frames = [];
+  const writes = [];
+  client.on("Page.screencastFrame", ({ data, metadata, sessionId }) => {
+    const file = "frame-" + frames.length + ".jpg";
+    frames.push([file, metadata.timestamp]);
+    writes.push(writeFile(join(dir, file), Buffer.from(data, "base64")));
+    client.send("Page.screencastFrameAck", { sessionId }).catch(() => {});
+  });
+  await client.send("Page.startScreencast", {
+    format: "jpeg", quality: 92, maxWidth: width, maxHeight: height, everyNthFrame: 1,
+  });
+  const windows = await page.evaluate(async () => {
+    const video = document.querySelector("video");
+    const pages = [...document.querySelectorAll(".chapter")];
+    const ys = pages.map((p) => scrollY + p.getBoundingClientRect().top);
+    const end = document.documentElement.scrollHeight - innerHeight;
+    const pause = (ms) => new Promise((res) => setTimeout(res, ms));
+    const glide = (to, duration) => new Promise((done) => {
+      const from = scrollY;
+      const start = performance.now();
+      function tick(now) {
+        const t = Math.min(1, Math.max(0, (now - start) / duration));
+        const ease = t * t * (3 - 2 * t);
+        scrollTo({ top: from + (to - from) * ease, behavior: "instant" });
+        if (t === 1) done();
+        else requestAnimationFrame(tick);
+      }
+      requestAnimationFrame(tick);
+    });
+    await video.play();
+    await pause(12350);
+    await glide(ys[0], 3250);
+    await pause(950);
+    for (const y of ys.slice(1)) {
+      await glide(y, 1750);
+      await pause(900);
+    }
+    await glide(end, 1450);
+    await pause(1000);
+    await glide(ys[2], 2450);
+    await pause(600);
+    await glide(ys[3], 1400);
+    await pause(700);
+    return { ys, end, at: scrollY };
+  });
+  await client.send("Page.stopScreencast");
+  await Promise.all(writes);
+  await page.close();
+  assert.ok(frames.length > 130);
+  assert.ok(Math.abs(windows.at - windows.ys[3]) < 2);
+  const file = join(dir, "frames.txt");
+  const list = frames.map(([name, time], i) => {
+    const delta = i === frames.length - 1 ? 0.7 : frames[i + 1][1] - time;
+    return "file '" + name + "'\nduration " + Math.max(0.001, delta).toFixed(5);
+  }).join("\n");
+  await writeFile(file, list + "\nfile '" + frames.at(-1)[0] + "'\n");
+  const out = "walkthrough/" + (phone ? "mobile" : "desktop") + ".mp4";
+  execFileSync("ffmpeg", [
+    "-v", "error", "-f", "concat", "-safe", "1", "-i", file, "-an", "-vf", "fps=30",
+    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "17", "-preset", "veryfast",
+    "-movflags", "+faststart", "-y", out,
+  ]);
+  const info = JSON.parse(execFileSync("ffprobe", [
+    "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height,duration",
+    "-of", "json", out,
+  ], { encoding: "utf8" })).streams[0];
+  assert.equal(info.width, width);
+  assert.equal(info.height, height);
+  assert.ok(Number(info.duration) >= 29 && Number(info.duration) <= 46);
+  console.log("RECORD", out, frames.length, info.width, info.height, info.duration);
+  return { out, uniqueFrames: frames.length, info, windows };
+}
+try {
+  const captures = [];
+  for (const size of [[1200, 750], [390, 844]]) captures.push(await capture(...size));
+  await writeFile("walkthrough/verification.json", JSON.stringify({
+    sha: process.env.GITHUB_SHA, browser: browser.version(), captures,
+  }, null, 2));
+} finally {
+  await browser.close();
+}
