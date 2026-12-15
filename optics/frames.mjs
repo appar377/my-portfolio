@@ -12,6 +12,22 @@ const measure=async(label,port,width,height,kind)=>{
   const page = await browser.newPage({viewport:{width,height},hasTouch:width<600,isMobile:width<600,locale:"ja-JP",reducedMotion:"no-preference"});
   await page.route("**/*",r=>r.request().method()==="GET"&&new URL(r.request().url()).origin===origin?r.continue():r.abort());
   const errors=[];
+  // Local-only ablations. No changes to either the source or the deployment.
+  const treatments = {
+    control: "",
+    noShadow: ".chapter-work .print{box-shadow:none!important}.chapter-work .bridge,.chapter-work .bridge:before{mask-image:none!important}",
+    art: ".chapter-work .print{will-change:transform}.chapter-work .bridge{will-change:transform}.home-services .arch,.home-guide .prisms{will-change:transform}",
+    flat: ".chapter-work .print,.chapter-work .bridge,.home-services .arch,.home-guide .prisms{visibility:hidden!important}",
+    flatGlass: ".passage{visibility:hidden!important}",
+    noBank: ".chapter-lock[data-sailing] .chapter-face {transform:none!important}",
+    noClip: ".chapter-lock[data-sailing]{clip-path:none!important;will-change:auto!important}",
+    over: ".chapter-lock[data-sailing] .chapter-face {backface-visibility:visible!important;will-change:transform!important}.chapter-track:not([data-present]){clip-path:none!important}.chapter-work .bridge{will-change:transform}",
+    raster: ".chapter-face {backface-visibility:visible!important;will-change:auto!important}.chapter-lock[data-sailing]{will-change:auto!important}",
+    staticFilm: ".film .cinema video{visibility:hidden!important}",
+    lightFilm: ".story[data-depth] .film::before,.story[data-depth] .film::after,.sapphire::after{display:none!important}",
+    clear: ".chapter-work .print,.chapter-work .bridge,.home-services .arch,.home-guide .prisms,.film .cinema,.passage{visibility:hidden!important}",
+    rest: "",
+  };
   page.on("pageerror",e=>errors.push(e.message.slice(0,100)));
   if(kind==="light")await page.addInitScript(()=>{
     const get=HTMLCanvasElement.prototype.getContext;
@@ -23,6 +39,7 @@ const measure=async(label,port,width,height,kind)=>{
   await page.waitForSelector(".story[data-depth]");
   await page.waitForFunction(()=>document.querySelector("video")?.currentTime>.08);
   await page.evaluate(async()=>{await document.fonts.ready; await Promise.all([...document.images].map(i=>{i.loading="eager";return i.decode()}))});
+  if(treatments[label])await page.addStyleTag({content:treatments[label]});
   const cdp=await page.context().newCDPSession(page);
   await cdp.send("Performance.enable");
   async function metrics(){
@@ -65,18 +82,20 @@ const measure=async(label,port,width,height,kind)=>{
       logs.push({name,duration:Math.round(previous-begin),from:Math.round(from),to:Math.round(to),frames:count,
         fps:+(1000*count/(previous-begin)).toFixed(1),p50:times[Math.floor(count*.5)],p95:times[Math.floor(count*.95)],max:times.at(-1),over34:times.filter(t=>t>34).length,over50:times.filter(t=>t>50).length,media:[v[0]-base[0],v[1]-base[1]],events});
     };
-    await run("idle",0,0,850);
+    await run("idle",0,0,300);
     for(let [i,[a,b]] of distances.entries()) {
-      if(kind==="light" && i>=2)break;
+      if(i>=2)break;
       if(i===0){await run("approach",a,b-innerHeight,ms);await run("work",b-innerHeight,b,ms*1.5);}
       else await run(["work","services","guide","contact"][i],a,b,ms*1.5);
     }
-    const start=positions[kind==="light"?1:3];
-    await run("back",start,0,kind==="light"?1800:3600);
+    const start=positions[1];
+    await run("back",start,0,2200);
     await run("rest",0,0,360);
     long.disconnect();shifts.disconnect();
+    console.log("LOCAL",logs.length);
     return {logs,changes,busy,mode:passage.dataset.optics||"none",positions,viewport:[innerWidth,innerHeight],finalY:scrollY};
   },{kind});
+  console.log("SLOW", label,JSON.stringify(trace.logs.filter(l=>l.name==="back"||l.name==="work").map(l=>[l.name,l.events.filter(e=>e[0]>40).map(e=>[e[0],e[1],e[4]]).slice(0,12)])));
   const done=await metrics();
   const costs=Object.fromEntries(Object.keys(done).map(k=>[k,+(done[k]-initial[k]).toFixed(3)]));
   const record={label,kind,width,...trace,costs,errors};
@@ -87,10 +106,10 @@ const measure=async(label,port,width,height,kind)=>{
   assert.equal(errors.length,0);
 };
 try{
-  for(const [w,h] of [[1440,900],[390,844]]){
-    for(const kind of ["auto","light"]){
-      for(const arg of process.argv.slice(2)){
-        const [label,port]=arg.split(":");
+  for(const [w,h] of [[1440,900]]){
+    for(const kind of ["auto"]){
+      for(const label of ["control","noShadow","art","flat","flatGlass","noBank","noClip","over","raster","staticFilm","lightFilm","clear","rest"]){
+        const port=process.argv[2].split(":")[1];
         await measure(label,port,w,h,kind);
         await writeFile("timings/frames.json",JSON.stringify({version:browser.version(),results},null,2));
       }
