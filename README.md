@@ -30,18 +30,18 @@ npm start -- --hostname localhost --port 3077
 | 6事例の背景・担当・実装 | `src/content/case-studies.ts`, `src/content/work-copy.ts` | 実装した範囲を原資料と照合する |
 | ナビゲーション・言語切替 | `src/content/navigation.ts`, `Header.tsx`, `SettingLang.tsx` | キーボードと履歴移動も試す |
 | 画面構成とスタイル | `src/app/[locale]/`, `src/app/studio-site.css` | 日英の改行、狭い幅、横向きで確認する |
-| 映像とスクロール | `src/components/LightFilm.tsx`, `StudioMotion.tsx`, `OpticalPassage.ts`, `src/content/orbit.json` | 一時停止、再生拒否、視差効果を減らす設定を試す |
+| 映像とスクロール | `src/components/LightFilm.tsx`, `StudioMotion.tsx`, `OpticalPassage.ts`, `src/content/orbit.json`, `src/content/*-lens.json` | 一時停止、再生拒否、視差効果を減らす設定を試す |
 | お問い合わせ | `src/components/Worksheet.tsx`, `EnquiryMemo.tsx` | ひな形のコピーとテキスト保存のみを提供する |
 
 窓口は受付準備中です。送信フォームはなく、`src/config/contact.ts` で既存APIを停止しています。入力や送信のテストは行いません。ローカル検証ではデータを持たないリクエストに HTTP 503 が返ることを確認します。
 
-トップでは波打つガラスの輪を通って開発事例へ進みます。その先では事例写真の反射、アーチ、ガイドの青い輪が、次のページへの入口です。縦スクロールに合わせて実際のページを円形に切り抜き、WebGL 2 で内壁の反射を描画します。サイト内の主要リンクをタップまたはクリックして別のページに進むと、同じ光が短く現れます。次の操作ですぐに終了します。WebGLが利用できない環境では CSS の光に切り替えます。動きを減らす設定では通常の縦配置に戻ります。お問い合わせには専用ページと同じ整理シートがあり、ホームのナビゲーションからは最下部の `#contact` に移動します。
+トップでは羽衣がつくる輪を通って開発事例へ進みます。その先では事例写真の反射、アーチ、ガイドの青い輪が、次のページへの入口です。縦スクロールに合わせて実際のページを円形に切り抜き、WebGL 2 で内壁の反射を描画します。サイト内の主要リンクをタップまたはクリックして別のページに進むと、同じ光が短く現れます。次の操作ですぐに終了します。WebGLが利用できない環境では CSS の光に切り替えます。動きを減らす設定では通常の縦配置に戻ります。お問い合わせには専用ページと同じ整理シートがあり、ホームのナビゲーションからは最下部の `#contact` に移動します。
 
 公開を見合わせている旧 `/apps` と `/blog`、および配下の個別URLは、同じ言語の開発事例一覧へ転送します。元の記録は `src/content/`、旧画面・製品画像は `src/content/archive/images/` に残しています。これらは配信用の `public/` には置きません。公開リポジトリなので機密情報の保管には使えません。
 
 ## 映像と書体
 
-[映像制作のソースと参照画像](https://github.com/appar377/my-portfolio/tree/30cc7c676c302bc0992b277699d6d9e87913c484/optics)と[制作手順](https://github.com/appar377/my-portfolio/blob/30cc7c676c302bc0992b277699d6d9e87913c484/.github/workflows/optics.yml)を別の作業ブランチに固定しています。Blenderでリング、ガラスの軌道、球とライトを作成し、C++17で面の向きと距離から反射光を計算して参照画像の背景素材に合成します。輪の36段階の変形と球の前後移動、照明を同じ12秒の周期で計算し、独立した画像列と軌道データで再生します。ブラウザでの再生にBlenderやC++処理系は不要です。
+[映像制作のソースと参照画像](https://github.com/appar377/my-portfolio/tree/8c090c4c9d831a46d67472eacea3f316ec92a882/optics)と[制作手順](https://github.com/appar377/my-portfolio/blob/8c090c4c9d831a46d67472eacea3f316ec92a882/.github/workflows/optics.yml)を別の作業ブランチに固定しています。Blenderで1枚の帯、青い球とライトを作成しました。帯は左の裾から輪を通り、右手前までつながっています。36個の形状を滑らかに補間し、C++17で織り目の反射と透過、光のにじみを描画します。球の色には原案から切り出した画像を使っています。12秒の映像、輪の中心を追うカメラの位置、球の画像列と軌道を同じ時計で再生します。`optics/check-loop.py` は圧縮後の動画を読み取り、つなぎ目と3領域の動きを検査します。ブラウザでの再生にBlenderやC++処理系は不要です。
 
 - `public/optics/` に横長・縦長の12秒ループ、静止画、写真素材とフォントを収録しています。動画は音声なし、毎秒30フレームのH.264です。
 - 写真は案件を説明するイメージです。顧客名や実際の業務画面は掲載しません。

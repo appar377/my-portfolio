@@ -5,10 +5,30 @@ import { MoveDown, Pause, Play } from "lucide-react";
 import type { Locale } from "@/i18n/routing";
 import { chapterLink } from "./chapterLink";
 import orbit from "@/content/orbit.json";
+import wideLens from "@/content/wide-lens.json";
+import tallLens from "@/content/tall-lens.json";
 
 const clamp = (n: number) => Math.max(0, Math.min(1, n));
 const ease = (n: number) => clamp(n) ** 2 * (3 - 2 * clamp(n));
 const tallQuery = "(max-width: 700px), (max-width: 960px) and (orientation: portrait)";
+
+// The last key is a copy of the first. Match the renderer's periodic
+// Catmull-Rom spline so a scroll can start at any point in the loop.
+function sampleLens(path: number[][], t: number) {
+  const count = path.length - 1;
+  const position = t * count;
+  const key = Math.floor(position) % count;
+  const f = position - Math.floor(position);
+  return path[key].map((b, axis) => {
+    const a = path[(key + count - 1) % count][axis];
+    const c = path[key + 1][axis];
+    const d = path[(key + 2) % count][axis];
+    const start = (c - a) / 2;
+    const end = (d - b) / 2;
+    return b + f * (start + f * (3 * (c - b) - 2 * start - end +
+      f * (2 * (b - c) + start + end)));
+  });
+}
 
 export default function LightFilm({ children, locale }: { children: ReactNode; locale: Locale }) {
   const stage = useRef<HTMLElement>(null);
@@ -44,27 +64,31 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
     let visible = false;
     let playRequest = 0;
     let request = 0;
-    let previous = -1;
     let lastPreference = reduced.matches;
     let lastTime = -1;
-    let scroll = 0;
     let orbitWeight = 1;
     let depthTravel = 0;
-    let revealed = 0;
     let depart = 0;
     let x = 0,
       y = 0,
       mouseX = 0,
       mouseY = 0;
     let dirty = true;
+    const camera = ball.parentElement!;
     const filmBox = root.firstElementChild as HTMLElement;
     const work = root.nextElementSibling?.querySelector<HTMLElement>(".chapter-work");
 
+    // Measure the untransformed artwork once per layout update. A video
+    // frame only needs the projection and the ball's translation.
+    let aim = 0;
+    let viewX = 0, viewY = 0, artWidth = 0, artHeight = 0;
+    let ballX = 0, ballY = 0, diameter = 1;
     const draw = () => {
       request = 0;
       if (!active) return;
       if (lastPreference !== reduced.matches) loadSource();
       const quiet = reduced.matches || blocked;
+      const layoutChanged = dirty;
       if (dirty) {
         dirty = false;
         const bounds = root.getBoundingClientRect();
@@ -74,19 +98,18 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
         const anchored = !quiet && extra > 1 && overlap > 0;
         // First aim through the hole in the fluttering ring. The work section
         // then comes into view on the far side, through the same point.
-        const aim = anchored ? ease(-bounds.top / Math.max(1, bounds.height - overlap * 2)) : 0;
+        aim = anchored ? ease(-bounds.top / Math.max(1, bounds.height - overlap * 2)) : 0;
         const face = work?.getBoundingClientRect();
-        revealed = anchored && face ? clamp(1 - face.top / overlap) : 0;
-        scroll = anchored ? clamp(-bounds.top / extra) : 0;
-        const camera = ball.parentElement!;
+        const revealed = anchored && face ? clamp(1 - face.top / overlap) : 0;
         const port = portrait.matches;
-        const originX = port ? 0.659 : 0.695;
-        const originY = port ? 0.684 : 0.447;
-        const targetX = filmBox.offsetWidth * 0.5 - camera.offsetLeft - camera.offsetWidth * originX;
-        const targetY = innerHeight * 0.5 - camera.offsetTop - camera.offsetHeight * originY;
+        viewX = filmBox.offsetWidth * 0.5 - camera.offsetLeft;
+        viewY = innerHeight * 0.5 - camera.offsetTop;
+        artWidth = camera.offsetWidth;
+        artHeight = camera.offsetHeight;
+        diameter = Math.max(1, ball.offsetWidth);
+        ballX = ball.offsetLeft + diameter / 2;
+        ballY = ball.offsetTop + diameter / 2;
         const zoom = 1.002 + (port ? 0.90 : 0.77) * aim + 3.85 * ease(revealed / 0.53) ** 1.8;
-        camera.style.setProperty("--target-x", (targetX * aim).toFixed(2) + "px");
-        camera.style.setProperty("--target-y", (targetY * aim).toFixed(2) + "px");
         camera.style.setProperty("--scale", zoom.toFixed(5));
         camera.style.setProperty("--roll", ((port ? 1.7 : 3.5) * aim - 18 * ease(revealed / 0.57)).toFixed(3) + "deg");
         orbitWeight = 1 - ease((aim - 0.08) / 0.9);
@@ -108,8 +131,8 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
       const index = Math.floor(t * 120) % 120;
       const delta = Math.abs(mouseX - x) + Math.abs(mouseY - y);
       if (
+        layoutChanged ||
         delta > 0.001 ||
-        previous !== scroll + revealed ||
         lastTime !== t ||
         (!quiet && !video.paused)
       ) {
@@ -130,21 +153,26 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
         const focalScale = 1 / (1 - orbitDepth);
         const near = Math.max(0, orbitDepth);
         const pan = Math.sin(phase) * weight;
-        const camera = ball.parentElement!;
+        const [u, v] = sampleLens(portrait.matches ? tallLens : wideLens, t);
+        const eyeX = artWidth * u;
+        const eyeY = artHeight * v;
+        camera.style.setProperty("--eye-x", (u * 100).toFixed(4) + "%");
+        camera.style.setProperty("--eye-y", (v * 100).toFixed(4) + "%");
+        camera.style.setProperty("--target-x", ((viewX - eyeX) * aim).toFixed(2) + "px");
+        camera.style.setProperty("--target-y", ((viewY - eyeY) * aim).toFixed(2) + "px");
         camera.style.setProperty("--dolly", ((push * 0.061 + near * 0.075) * weight).toFixed(5));
         camera.style.setProperty("--pan", pan.toFixed(4));
         camera.style.setProperty("--spark", (near * weight).toFixed(4));
         const shiftX =
-          values[0] * 48 * weight + x * 19 * weight - travel * (portrait.matches ? 26 : 50) -
+          values[0] * 48 * weight + x * 19 * weight + travel * 100 * (eyeX - ballX) / diameter -
           Math.sin(travel * Math.PI) * 36;
         const shiftY =
-          values[1] * 48 * weight + y * 17 * weight + travel * (portrait.matches ? 6 : 12) +
+          values[1] * 48 * weight + y * 17 * weight + travel * 100 * (eyeY - ballY) / diameter +
           Math.sin(travel * Math.PI) * 68;
         const z = (1 + (focalScale - 1) * weight + Math.sin(travel * Math.PI) * 0.48) *
           (1 - 0.55 * travel) * (1 - 0.99 * depart);
         ball.style.transform = `translate3d(${shiftX.toFixed(2)}%,${shiftY.toFixed(2)}%,0) scale(${z.toFixed(4)})`;
         ball.style.backgroundPosition = `${((index % 10) / 9) * 100}% ${(Math.floor(index / 10) / 11) * 100}%`;
-        previous = scroll + revealed;
         lastTime = t;
       }
       if (meter) meter.style.transform = `scaleX(${t})`;

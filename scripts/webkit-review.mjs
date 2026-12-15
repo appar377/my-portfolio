@@ -88,6 +88,8 @@ async function test(width, height, lang) {
       }));
       return [location.pathname, document.documentElement.lang, innerWidth, document.documentElement.scrollWidth];
     });
+    // Allow lazy work and Next prefetch to settle before the next hard URL.
+    await page.waitForLoadState("networkidle");
     report.pages.push(metrics);
     assert.deepEqual(metrics, [home + route, lang, width, width]);
   };
@@ -198,6 +200,7 @@ async function test(width, height, lang) {
     await page.waitForURL((url) => url.pathname === home + "/creations");
     await page.waitForFunction(() => document.querySelectorAll(".work-list a").length === 1);
     log.checks.push("Back to filtered list");
+    await page.waitForLoadState("networkidle");
     const mark = Date.now();
     await page.reload({ waitUntil: "commit", timeout: 35000 });
     await page.waitForSelector(".filters");
@@ -232,51 +235,7 @@ async function test(width, height, lang) {
   }
 }
 
-// Check a bare HTML fixture before exercising the app, for platform diagnostics.
-async function probe(media, gl) {
-  const page = await browser.newPage({ reducedMotion: "reduce" });
-  const start = Date.now();
-  const tag = [media, gl];
-  try {
-    await page.route(origin + "/plain.html", (route) => route.fulfill({
-      status: 200, contentType: "text/html", body: "<!doctype html><title>test</title><body></body>",
-    }));
-    await page.goto(origin + "/plain.html");
-    await page.unroute(origin + "/plain.html");
-    await page.evaluate(async ([media, gl]) => {
-      if (gl) {
-        const c = document.createElement("canvas");
-        document.body.append(c);
-        const context = c.getContext("webgl2", { preserveDrawingBuffer: true });
-        context?.clearColor(0, .25, .5, 1);
-        context?.clear(context.COLOR_BUFFER_BIT);
-      }
-      if (media) {
-        const v = document.createElement("video");
-        v.playsInline = true;
-        v.muted = true;
-        v.loop = true;
-        document.body.append(v);
-        v.src = "/optics/tall.mp4";
-        await v.play();
-        await new Promise(r => setTimeout(r, 550));
-        v.pause();
-        v.removeAttribute("src");
-        v.load();
-        v.remove();
-      }
-    }, tag);
-    const t = Date.now();
-    await page.goto(origin + "/ja/creations", { waitUntil: "domcontentloaded", timeout: 9000 });
-    console.log("WEBKIT_PROBE", tag, "ok", Date.now() - t);
-  } catch (error) {
-    console.log("WEBKIT_PROBE", tag, "failed", Date.now() - start, error.message.split("\n")[0]);
-  } finally { await page.close(); }
-}
-
 try {
-  if (process.env.REVIEW_IMAGES === "1")
-    for (const pair of [[false, false], [false, true], [true, false], [true, true]]) await probe(...pair);
   for (const lang of ["ja", "en"]) for (const [w, h] of [[390, 844], [1440, 900]]) await test(w, h, lang);
 } finally {
   await browser.close();

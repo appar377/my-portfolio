@@ -90,7 +90,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq -o Acquire::Retries=3 fonts-noto-cjk gstreamer1.0-libav
-          npm install --ignore-scripts --no-package-lock --prefix "$RUNNER_TEMP/review" playwright-core@1.56.1 sharp@0.34.5
+          npm install --ignore-scripts --no-package-lock --prefix "$RUNNER_TEMP/review" playwright-core@1.66.0 sharp@0.34.5
           node "$RUNNER_TEMP/review/node_modules/playwright-core/cli.js" install --with-deps webkit
       - name: Run the WebKit navigation and media checks
         env:

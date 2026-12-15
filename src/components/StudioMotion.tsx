@@ -31,8 +31,11 @@ function flight(scene: number, progress: number, start: number[], w: number, h: 
   const side = Math.min(w, h);
   const far = Math.hypot(w, h) * 0.565;
   const aperture = side * 0.155;
+  // Open out beyond the text columns as soon as we pass the lip. The
+  // centre can then settle without the gate cutting across a caption.
+  const exit = t + 0.13 * ease((t - 0.51) / 0.23) * (1 - ease((t - 0.76) / 0.24));
   const radius = aperture * ease((t - 0.075) / 0.43) +
-    (far - aperture) * ease((t - 0.435) / 0.565) ** 1.53;
+    (far - aperture) * ease((exit - 0.435) / 0.565) ** 1.53;
   return {
     x: start[0] + (w / 2 - start[0]) * across + side * 0.061 * turn * (scene % 2 ? -1 : 1),
     y: start[1] + (h / 2 - start[1]) * across + side * 0.042 * turn,
@@ -76,6 +79,7 @@ function mountChapters(root: HTMLElement, surface: HTMLElement, layout: () => vo
   function mode() {
     active = query.matches;
     root.toggleAttribute("data-depth", active);
+    if (!active) passage.suspend();
     for (const { lock, face } of chapters) {
       lock.style.removeProperty("--pin");
       lock.style.removeProperty("transform");
@@ -131,7 +135,7 @@ function mountChapters(root: HTMLElement, surface: HTMLElement, layout: () => vo
       const old = i < chapters.length - 1 && times[i + 1] === 1;
       // During the passage, frame just the object. Make controls interactive
       // only once the rest of the page has arrived around it.
-      const arrival = ease((times[i] - 0.626) / 0.165);
+      const arrival = ease((times[i] - 0.677) / 0.107);
       face.style.setProperty("--arrival", arrival.toFixed(4));
       face.style.setProperty("--departure", departure.toFixed(4));
       face.toggleAttribute("data-travelling", arrival < 1 || departure > 0.04);

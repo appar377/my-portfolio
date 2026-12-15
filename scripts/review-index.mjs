@@ -18,7 +18,7 @@ export async function gallery(summary, paths, regions) {
   const groups = [["work","開発事例"],["services","できること"],["guide","ご依頼ガイド"],["contact","お問い合わせ"]];
   const record = (w) => `<div class="frames">
     ${[18,58,96].map(n=>photo("turn-ja-"+w+"-"+n,(n/10)+" 秒")).join("")}
-    ${photo("turn-ja-"+w+"-work-in","輪の内側へ")}</div>` +
+    ${photo("turn-ja-"+w+"-wind","動く輪の中心へ")}</div>` +
     groups.map(([scene,title]) => `<h3>${title}</h3><div class="frames">
       ${[["-in","入口"],["-half","通過中"],["-out","出口"],["","到着"]].map(([s,c])=>
         photo("turn-ja-"+w+"-"+scene+s, title+"・"+c)).join("")}</div>`).join("");
@@ -53,12 +53,12 @@ export async function gallery(summary, paths, regions) {
     <nav><a href="#hero">ホーム比較</a><a href="#motion">4つの場面</a><a href="#pages">ページ比較</a>
     <a href="#all">全ページ</a><a href="#checks">検証記録</a></nav></header>
     <section id="hero"><h2>01　ホームの比較</h2>
-    <p>日本語で映像を0秒に合わせた画面です。書体、正しいコピー、ナビゲーションや再生ボタンの配置に差があります。ガラスの輪と青い球は動く立体として再構成しました。</p>
+    <p>日本語で映像を0秒に合わせた画面です。書体、正しいコピー、ナビゲーションや再生ボタンの配置に差があります。左右の裾と輪を1枚の羽衣のようにつなぎ、布と青い球を立体で動かしています。</p>
     ${panel("desktop","PC　1586 × 992") }${panel("mobile","スマホ　506 × 1024")}
     <details><summary>領域ごとの差を確認する</summary>
     <p>各領域のRGB各成分について、0〜255の値の差を絶対値で平均しました。矩形は左上の座標、幅、高さの順です。文字の形や改行、映像の光にも反応する診断値です。</p>
     <div class="scroll"><table><tr><th>領域</th><th>PC</th><th>比較範囲</th><th>スマホ</th><th>比較範囲</th></tr>
-    ${Object.keys(regions.desktop || {}).map((k,i)=>`<tr><th>${["ヘッダー","見出し","説明","事例リンク","ガラスの輪","床の反射"][i]}</th>${["desktop","mobile"].map(m=>{
+    ${Object.keys(regions.desktop || {}).map((k,i)=>`<tr><th>${["ヘッダー","見出し","説明","事例リンク","羽衣の輪","手前の裾"][i]}</th>${["desktop","mobile"].map(m=>{
       const area = regions[m]?.[k];
       return area ? `<td>${area.mean}</td><td>${area.bounds.join(", ")}</td>` : "<td colspan='2'>未測定</td>";
     }).join("")}</tr>`).join("")}</table></div></details></section>

@@ -1354,6 +1354,32 @@ async function storyTurns(width, height, lang) {
     console.log("ORBIT", tag, JSON.stringify({ poses, clocks }));
     const continuous = poses[0].every((v, i) => Math.abs(v - poses.at(-1)[i]) < 3);
     await seek(0);
+    // Enter while the eye is shifting up, down and sideways. The actual
+    // illuminated aperture and the ball have to meet at screen centre.
+    if (capture) {
+      await moveTo(steps[0][1] - height);
+      const track = [];
+      for (const time of [0, 2.67, 4.34, 7.82, 10.6]) {
+        await seek(time);
+        const point = await page.evaluate(() => {
+          const offset = (selector) => {
+            const box = document.querySelector(selector).getBoundingClientRect();
+            return Math.hypot(box.x + box.width / 2 - innerWidth / 2,
+              box.y + box.height / 2 - innerHeight / 2);
+          };
+          const s = document.querySelector(".cinema").style;
+          return [parseFloat(s.getPropertyValue("--eye-x")), parseFloat(s.getPropertyValue("--eye-y")),
+            offset(".aperture"), offset(".sapphire")];
+        });
+        assert.ok(point[2] < 5 && point[3] < 5, "Eye and lens misaligned " + JSON.stringify(point));
+        track.push(point);
+        if (lang === "ja" && time === 7.82) await view(page, frame + "wind", false, true, 920);
+      }
+      const coordinates = track.map((p) => p[0]);
+      assert.ok(Math.max(...coordinates) - Math.min(...coordinates) > 5, "Stationary opening");
+      console.log("SIGHTLINE", tag, JSON.stringify(track.map(row => row.map(x => +x.toFixed(2)))));
+      await seek(0);
+    }
     const marks = [];
     const readPose = async (i) =>
       page.evaluate((i) => {

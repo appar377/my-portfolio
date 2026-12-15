@@ -459,7 +459,9 @@ svg {
   width: var(--film-width);
   aspect-ratio: 1586/992;
   background: var(--night) url("/optics/wide.webp") center/cover no-repeat;
-  transform-origin: 69.5% 44.7%;
+  --eye-x: 69.5%;
+  --eye-y: 44.7%;
+  transform-origin: var(--eye-x) var(--eye-y);
   will-change: transform;
   pointer-events: none;
   transform: translate3d(
@@ -485,8 +487,8 @@ svg {
 }
 .aperture {
   position: absolute;
-  left: 69.5%;
-  top: 44.7%;
+  left: var(--eye-x);
+  top: var(--eye-y);
   translate: -50% -50%;
   width: 28%;
   aspect-ratio: 1;
@@ -604,6 +606,7 @@ html[lang="en"] .film-deck {
   border-radius: 50%;
 }
 .down svg {
+  filter: drop-shadow(0 1px 3px #00152f) drop-shadow(0 0 3px #00152f);
   width: 1.36em;
   height: auto;
   transition: transform 0.38s var(--ease);
@@ -623,11 +626,13 @@ html[lang="en"] .film-deck {
   content: "";
   position: absolute;
   inset: 3px;
-  border: 1px solid #fff9;
+  background: #02142da8;
+  border: 1px solid #ffffffbd;
   border-radius: 50%;
   transition: 0.33s var(--ease);
 }
 .toggle-film svg {
+  position: relative;
   width: 15px;
   height: auto;
   fill: currentColor;
@@ -639,7 +644,8 @@ html[lang="en"] .film-deck {
 .timeline {
   width: 17.45vw;
   height: 2px;
-  background: #d0e7ff52;
+  box-shadow: 0 0 4px #00152faa;
+  background: #d0e7ff74;
 }
 .timeline span {
   display: block;
@@ -1652,13 +1658,12 @@ main {
     right: 0;
     width: 100vw;
     aspect-ratio: 506/1024;
-    transform-origin: 65.9% 68.4%;
+    --eye-x: 65.9%;
+    --eye-y: 68.4%;
     background: #02162d url("/optics/tall.webp") center/cover;
     mask-image: linear-gradient(transparent, #000 28%);
   }
   .aperture {
-    left: 65.9%;
-    top: 68.4%;
     width: 46%;
   }
   .sapphire {

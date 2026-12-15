@@ -143,7 +143,14 @@ function opticalProgram(canvas: HTMLCanvasElement) {
       gl.uniform4f(travel, p.progress, p.scene, p.edge / size, p.opacity);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     },
-    dispose() { gl.deleteProgram(program); },
+    dispose() {
+      // The same canvas is reused across routes. Release the backing surface
+      // when leaving a chapter, including on reduced motion.
+      gl.useProgram(null);
+      gl.deleteProgram(program);
+      canvas.width = 1;
+      canvas.height = 1;
+    },
   };
 }
 
@@ -172,6 +179,13 @@ export function createPassage(surface: HTMLElement) {
   canvas.addEventListener("webglcontextrestored", restore);
   return {
     prepare,
+    suspend() {
+      engine?.dispose();
+      engine = null;
+      prepared = false;
+      last = "";
+      surface.hidden = true;
+    },
     project(p: Passage | undefined, w: number, h: number) {
       if (!p || p.opacity < 0.001) {
         surface.hidden = true;
