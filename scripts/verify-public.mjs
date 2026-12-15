@@ -11,131 +11,229 @@ const sharp = fromTools("sharp");
 const live = "https://my-portfolio-seven-sooty-62.vercel.app";
 const origin = process.argv.includes("--local") ? "http://localhost:3077" : live;
 const projects = [
-  "business-web-mobile", "workflow-automation", "investment-information",
-  "recruitment-matching", "messaging-automation", "web-card-game",
+  "business-web-mobile",
+  "workflow-automation",
+  "investment-information",
+  "recruitment-matching",
+  "messaging-automation",
+  "web-card-game",
 ];
-const routes = ["", "/services", "/creations", "/about", "/contact",
-  ...projects.map(id => "/creations/" + id)];
-const excluded = /[無有]償|[無有]報酬|プロボノ|pro[ -]*bono|\b(?:un)?paid\b|自社プロダクト|技術記事|Orifolio|yusukekitchen|mame-no-komichi|tech-note-opal/i;
-const results = { sha: process.env.GITHUB_SHA, origin, checks: [], actions: [], screenshots: [], failures: [] };
-await mkdir("release-check", {recursive:true});
+const routes = [
+  "",
+  "/services",
+  "/creations",
+  "/about",
+  "/contact",
+  ...projects.map((id) => "/creations/" + id),
+];
+const unlisted = [
+  "/blog",
+  "/blog/example",
+  "/apps",
+  "/apps/mame-no-komichi",
+  "/apps/yusuke-kitchen",
+  "/apps/experience-journal",
+  "/apps/abocado-portfolio",
+];
+const excluded =
+  /[無有]償|[無有]報酬|プロボノ|pro[ -]*bono|\b(?:un)?paid\b|自社プロダクト|技術記事|Orifolio|yusukekitchen|mame-no-komichi|tech-note-opal/i;
+const results = {
+  sha: process.env.GITHUB_SHA,
+  origin,
+  checks: [],
+  actions: [],
+  screenshots: [],
+  failures: [],
+};
+await mkdir("release-check", { recursive: true });
 
 async function assertBuild() {
   // Wait for the new page, then verify its assets against this checkout byte for byte.
   const expected = /class="prologue"/;
-  for (let n=0;n<15;n++) {
-    const res=await fetch(origin+"/ja",{signal:AbortSignal.timeout(15000),redirect:"error"});
+  for (let n = 0; n < 15; n++) {
+    const res = await fetch(origin + "/ja", {
+      signal: AbortSignal.timeout(15000),
+      redirect: "error",
+    });
     if (res.ok && expected.test(await res.text())) return;
-    if (origin!==live) break;
-    await new Promise(resolve=>setTimeout(resolve,4000));
+    if (origin !== live) break;
+    await new Promise((resolve) => setTimeout(resolve, 4000));
   }
   throw new Error("The public hostname has not served the new home page.");
 }
 
 async function fetchRoutes() {
-  for (const locale of ["ja","en"]) {
-    for (const suffix of [...routes,"/blog","/apps"]) {
-      const path = "/"+locale+suffix;
-      const response = await fetch(origin+path,{redirect:"manual",signal:AbortSignal.timeout(16000)});
-      const redirect = suffix==="/blog" || suffix==="/apps";
+  for (const locale of ["ja", "en"]) {
+    for (const suffix of [...routes, ...unlisted]) {
+      const path = "/" + locale + suffix;
+      const response = await fetch(origin + path, {
+        redirect: "manual",
+        signal: AbortSignal.timeout(16000),
+      });
+      const redirect = unlisted.includes(suffix);
       const html = await response.text();
       const to = response.headers.get("location");
       if (redirect) {
-        assert.ok([307,308].includes(response.status),path+" HTTP "+response.status);
-        assert.equal(new URL(to,origin).href,origin+"/"+locale+"/creations");
+        assert.ok([307, 308].includes(response.status), path + " HTTP " + response.status);
+        assert.equal(new URL(to, origin).href, origin + "/" + locale + "/creations");
       } else {
-        assert.equal(response.status,200,path);
-        assert.ok(html.includes('<html lang="'+locale+'"'),path);
-        assert.match(html,/<h1[ >]/);
-        assert.ok(!excluded.test(html),"Check release copy at "+path);
-        if (suffix.endsWith("web-card-game") || suffix==="/creations") {
-          assert.match(html,locale==="ja" ? /ブラウザ向けカードゲーム/ : /Browser card game/);
+        assert.equal(response.status, 200, path);
+        assert.ok(html.includes('<html lang="' + locale + '"'), path);
+        assert.match(html, /<h1[ >]/);
+        assert.ok(!excluded.test(html), "Check release copy at " + path);
+        if (suffix.endsWith("web-card-game") || suffix === "/creations") {
+          assert.match(html, locale === "ja" ? /ブラウザ向けカードゲーム/ : /Browser card game/);
         }
-        if(suffix==="/contact"){
-          assert.match(html,locale==="ja"?/受付準備中/:/not open yet/);
-          assert.doesNotMatch(html,/<form[ >]|mailto:/);
+        if (suffix === "/contact") {
+          assert.match(html, locale === "ja" ? /受付準備中/ : /not open yet/);
+          assert.doesNotMatch(html, /<form[ >]|mailto:/);
         }
       }
-      results.checks.push([path,response.status,to]);
+      results.checks.push([path, response.status, to]);
     }
   }
-  for (const file of ["wide.mp4","tall.mp4","wide.webp","tall.webp","manrope.woff2","noto-jp.woff2","sapphire.webp"]) {
-    const resp=await fetch(origin+"/optics/"+file,{redirect:"error",signal:AbortSignal.timeout(18000)});
+  // These former direct links should no longer serve content on the site.
+  for (const file of [
+    "/images/studio/experience-journal.svg",
+    "/images/studio/mame-no-komichi.svg",
+    "/images/studio/yusuke-kitchen.svg",
+    "/images/v12/home-en-reference.png",
+    "/images/v12/home-ja-reference.png",
+    "/images/v12/project-en-reference.png",
+    "/images/v3/portfolio-v2.1.webp",
+  ]) {
+    const res = await fetch(origin + file, {
+      redirect: "manual",
+      signal: AbortSignal.timeout(15000),
+    });
+    assert.equal(res.status, 404, file);
+    await res.body?.cancel();
+    results.checks.push([file, res.status, null]);
+  }
+  for (const file of [
+    "wide.mp4",
+    "tall.mp4",
+    "wide.webp",
+    "tall.webp",
+    "manrope.woff2",
+    "noto-jp.woff2",
+    "sapphire.webp",
+  ]) {
+    const resp = await fetch(origin + "/optics/" + file, {
+      redirect: "error",
+      signal: AbortSignal.timeout(18000),
+    });
     assert.ok(resp.ok);
-    const bytes=Buffer.from(await resp.arrayBuffer());
-    const contents=await readFile("public/optics/"+file);
-    assert.ok(bytes.equals(contents),"Asset differs from tested commit: "+file);
-    results.checks.push([file,resp.status,bytes.length]);
+    const bytes = Buffer.from(await resp.arrayBuffer());
+    const contents = await readFile("public/optics/" + file);
+    assert.ok(bytes.equals(contents), "Asset differs from tested commit: " + file);
+    results.checks.push([file, resp.status, bytes.length]);
   }
 }
 
-async function capture(page,name) {
-  const frame = await page.screenshot({path:"release-check/"+name+".png",animations:"disabled"});
-  const shown = await sharp(frame).resize({width:1200,withoutEnlargement:true}).webp({quality:89}).toBuffer();
-  const digest = createHash("sha1").update("blob "+shown.length+"\0").update(shown).digest("hex");
-  results.screenshots.push([name,digest]);
-  if(process.env.REVIEW_IMAGES!=="1" || origin!==live)return;
-  const data=shown.toString("base64");
-  const file=name+".webp";
-  console.log("ASSET",file,data.length,digest);
-  for(let i=0;i<data.length;i+=3800)console.log("BLOCK",file,i,data.slice(i,i+3800));
+async function capture(page, name) {
+  const frame = await page.screenshot({
+    path: "release-check/" + name + ".png",
+    animations: "disabled",
+  });
+  const shown = await sharp(frame)
+    .resize({ width: 1200, withoutEnlargement: true })
+    .webp({ quality: 89 })
+    .toBuffer();
+  const digest = createHash("sha1")
+    .update("blob " + shown.length + "\0")
+    .update(shown)
+    .digest("hex");
+  results.screenshots.push([name, digest]);
+  if (process.env.REVIEW_IMAGES !== "1" || origin !== live) return;
+  const data = shown.toString("base64");
+  const file = name + ".webp";
+  console.log("ASSET", file, data.length, digest);
+  for (let i = 0; i < data.length; i += 3800)
+    console.log("BLOCK", file, i, data.slice(i, i + 3800));
 }
 
-async function exercise(browser,lang,width,height) {
-  const onPhone=width<500;
-  const path="/"+lang;
-  const page=await browser.newPage({viewport:{width,height},isMobile:onPhone,hasTouch:onPhone,locale:lang});
+async function exercise(browser, lang, width, height) {
+  const onPhone = width < 500;
+  const path = "/" + lang;
+  const page = await browser.newPage({
+    viewport: { width, height },
+    isMobile: onPhone,
+    hasTouch: onPhone,
+    locale: lang,
+  });
   page.setDefaultTimeout(12000);
-  await page.route("**/*", route => {
-    const req=route.request();
-    if (["GET","HEAD"].includes(req.method()) && new URL(req.url()).origin===origin) return route.continue();
-    results.failures.push("unexpected request "+req.method()+" "+req.resourceType());
+  await page.route("**/*", (route) => {
+    const req = route.request();
+    if (["GET", "HEAD"].includes(req.method()) && new URL(req.url()).origin === origin)
+      return route.continue();
+    results.failures.push("unexpected request " + req.method() + " " + req.resourceType());
     return route.abort();
   });
-  page.on("pageerror",()=>results.failures.push("page error "+lang+" "+width));
-  page.on("response",res=>{if(res.status()>=400) results.failures.push([new URL(res.url()).pathname,res.status()]);});
-  const name=(origin===live?"live-":"build-")+width+"-"+lang;
-  const ready=async expected=>{
-    await page.waitForURL(origin+expected);
+  page.on("pageerror", () => results.failures.push("page error " + lang + " " + width));
+  page.on("response", (res) => {
+    if (res.status() >= 400) results.failures.push([new URL(res.url()).pathname, res.status()]);
+  });
+  const name = (origin === live ? "live-" : "build-") + width + "-" + lang;
+  const ready = async (expected) => {
+    await page.waitForURL(origin + expected);
     await page.locator("main h1").waitFor();
-    assert.equal(await page.evaluate(async()=>{
-      await document.fonts.ready;
-      await Promise.all([...document.images].filter(e=>e.getBoundingClientRect().top<innerHeight)
-        .map(e=>{e.loading="eager";return e.decode();}));
-      return document.documentElement.scrollWidth-innerWidth;
-    }),0,"Horizontal overflow");
-    assert.doesNotMatch(await page.locator("main").innerText(),excluded);
+    assert.equal(
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+        await Promise.all(
+          [...document.images]
+            .filter((e) => e.getBoundingClientRect().top < innerHeight)
+            .map((e) => {
+              e.loading = "eager";
+              return e.decode();
+            }),
+        );
+        return document.documentElement.scrollWidth - innerWidth;
+      }),
+      0,
+      "Horizontal overflow",
+    );
+    assert.doesNotMatch(await page.locator("main").innerText(), excluded);
   };
   try {
-    await page.goto(origin+path,{waitUntil:"domcontentloaded"});
+    await page.goto(origin + path, { waitUntil: "domcontentloaded" });
     await ready(path);
-    await page.waitForFunction(()=>document.querySelector("video")?.currentTime>.1);
-    assert.deepEqual(await page.locator("video").evaluate(v=>[v.videoWidth,v.duration,v.loop,v.muted]),
-      [onPhone?506:1586,12,true,true]);
-    await capture(page,name);
+    await page.waitForFunction(() => document.querySelector("video")?.currentTime > 0.1);
+    assert.deepEqual(
+      await page.locator("video").evaluate((v) => [v.videoWidth, v.duration, v.loop, v.muted]),
+      [onPhone ? 506 : 1586, 12, true, true],
+    );
+    await capture(page, name);
     await page.locator(".toggle-film").click();
-    await page.waitForFunction(()=>document.querySelector("video").paused);
+    await page.waitForFunction(() => document.querySelector("video").paused);
     await page.locator(".toggle-film").click();
-    await page.waitForFunction(()=>!document.querySelector("video").paused);
+    await page.waitForFunction(() => !document.querySelector("video").paused);
     await page.locator(".film-title .line-link").click();
-    await ready(path+"/creations");
-    assert.equal(await page.locator(".work-list a").count(),6);
+    await ready(path + "/creations");
+    assert.equal(await page.locator(".work-list a").count(), 6);
     await page.locator(".filters button").last().click();
-    await page.waitForFunction(()=>document.querySelectorAll(".work-list li").length===1);
-    const card=page.locator(".work-list a");
-    assert.match(await card.textContent(),/対戦|match/);
+    await page.waitForFunction(() => document.querySelectorAll(".work-list li").length === 1);
+    const card = page.locator(".work-list a");
+    assert.match(await card.textContent(), /対戦|match/);
     await card.click();
-    await ready(path+"/creations/web-card-game");
+    await ready(path + "/creations/web-card-game");
     await page.locator(".site-header .language-switch a:not([aria-current])").click();
-    const next=lang==="ja"?"/en":"/ja";
-    await ready(next+"/creations/web-card-game");
-    if(onPhone) await page.locator(".menu-toggle").tap();
-    await page.locator((onPhone?".mobile-nav":".desktop-nav")+" a").last().click();
-    await ready(next+"/contact");
-    assert.match(await page.locator(".notice").textContent(),/受付準備中|not open yet/);
-    assert.equal(await page.locator("form,textarea,input").count(),0);
-    assert.equal(await page.locator(".brief li").count(),5);
-    await capture(page,(origin===live?"live-":"build-")+width+next.replace("/","-")+"-contact");
+    const next = lang === "ja" ? "/en" : "/ja";
+    await ready(next + "/creations/web-card-game");
+    if (onPhone) await page.locator(".menu-toggle").tap();
+    await page
+      .locator((onPhone ? ".mobile-nav" : ".desktop-nav") + " a")
+      .last()
+      .click();
+    await ready(next + "/contact");
+    assert.match(await page.locator(".notice").textContent(), /受付準備中|not open yet/);
+    assert.equal(await page.locator("form,textarea,input").count(), 0);
+    assert.equal(await page.locator(".brief li").count(), 5);
+    await capture(
+      page,
+      (origin === live ? "live-" : "build-") + width + next.replace("/", "-") + "-contact",
+    );
     results.actions.push(name);
   } finally {
     await page.close();
@@ -146,17 +244,30 @@ let browser;
 try {
   await assertBuild();
   await fetchRoutes();
-  browser=await chromium.launch({channel:"chrome",headless:true});
-  results.browser=browser.version();
-  for(const lang of ["ja","en"])for(const [w,h] of [[1440,900],[390,844]]) {
-    await exercise(browser,lang,w,h);
-  }
-  assert.deepEqual(results.failures,[]);
+  browser = await chromium.launch({ channel: "chrome", headless: true });
+  results.browser = browser.version();
+  for (const lang of ["ja", "en"])
+    for (const [w, h] of [
+      [1440, 900],
+      [390, 844],
+    ]) {
+      await exercise(browser, lang, w, h);
+    }
+  assert.deepEqual(results.failures, []);
 } finally {
-  if(browser)await browser.close();
-  await writeFile("release-check/results.json",JSON.stringify(results,null,2));
-  console.log("PUBLIC_CHECK",JSON.stringify({
-    sha:results.sha,origin,checks:results.checks.length,actions:results.actions,
-    failures:results.failures,browser:results.browser,captures:results.screenshots.length
-  }));
+  if (browser) await browser.close();
+  await writeFile("release-check/results.json", JSON.stringify(results, null, 2));
+  console.log(
+    "PUBLIC_CHECK",
+    JSON.stringify({
+      sha: results.sha,
+      origin,
+      checks: results.checks.length,
+      routes: results.checks,
+      actions: results.actions,
+      failures: results.failures,
+      browser: results.browser,
+      captures: results.screenshots.length,
+    }),
+  );
 }

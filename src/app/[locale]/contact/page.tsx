@@ -23,7 +23,10 @@ export default async function Contact({ params }: LocalePageProps) {
         <div>
           <ol>
             {c.prompts.map((line, i) => (
-              <li key={line}><span aria-hidden="true">0{i+1}</span>{line}</li>
+              <li key={line}>
+                <span aria-hidden="true">0{i + 1}</span>
+                {line}
+              </li>
             ))}
           </ol>
           <p className="small">{c.example}</p>

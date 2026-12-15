@@ -4,7 +4,10 @@ import { EndMark, LineLink, Stages } from "@/components/Editorial";
 
 export async function generateMetadata({ params }: LocalePageProps) {
   const locale = await setPageLocale(params);
-  return { title: locale === "ja" ? "ご依頼ガイド" : "Project guide", description: copy[locale].guideIntro };
+  return {
+    title: locale === "ja" ? "ご依頼ガイド" : "Project guide",
+    description: copy[locale].guideIntro,
+  };
 }
 
 export default async function Guide({ params }: LocalePageProps) {
@@ -16,8 +19,19 @@ export default async function Guide({ params }: LocalePageProps) {
       <header>
         <p className="kicker">{ja ? "ご依頼ガイド" : "Project guide"}</p>
         <h1>
-          {ja ? <>動く画面で、<br /><EndMark>一緒に確かめます。</EndMark></> :
-            <>Review working<br /><EndMark>software together.</EndMark></>}
+          {ja ? (
+            <>
+              動く画面で、
+              <br />
+              <EndMark>一緒に確かめます。</EndMark>
+            </>
+          ) : (
+            <>
+              Review working
+              <br />
+              <EndMark>software together.</EndMark>
+            </>
+          )}
         </h1>
         <p className="guide-intro">{c.guideIntro}</p>
       </header>

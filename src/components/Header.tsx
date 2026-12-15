@@ -15,18 +15,16 @@ export default function Header({ locale }: { locale: Locale }) {
   const menuOpen = menuPath === pathname;
   const toggle = useRef<HTMLButtonElement>(null);
   const header = useRef<HTMLElement>(null);
-  const c = locale === "ja"
-    ? { home: "ホーム", menu: "メニュー", closeMenu: "メニューを閉じる" }
-    : { home: "Home", menu: "Menu", closeMenu: "Close menu" };
+  const c =
+    locale === "ja"
+      ? { home: "ホーム", menu: "メニュー", closeMenu: "メニューを閉じる" }
+      : { home: "Home", menu: "Menu", closeMenu: "Close menu" };
 
   function closeMenu() {
     setMenuPath(null);
   }
   function isCurrent(path: string) {
-    return (
-      pathname === `/${locale}/${path}` ||
-      pathname.startsWith(`/${locale}/${path}/`)
-    );
+    return pathname === `/${locale}/${path}` || pathname.startsWith(`/${locale}/${path}/`);
   }
 
   useEffect(() => {
@@ -47,9 +45,7 @@ export default function Header({ locale }: { locale: Locale }) {
 
   useEffect(() => {
     if (!menuOpen) return;
-    const content = Array.from(
-      document.querySelectorAll<HTMLElement>("main, .site-footer"),
-    );
+    const content = Array.from(document.querySelectorAll<HTMLElement>("main, .site-footer"));
     const previousInert = content.map((element) => element.inert);
     const previousOverflow = document.body.style.overflow;
     content.forEach((element) => {
@@ -101,9 +97,7 @@ export default function Header({ locale }: { locale: Locale }) {
           <BrandMark />
         </Link>
         <nav
-          aria-label={
-            locale === "ja" ? "メインナビゲーション" : "Main navigation"
-          }
+          aria-label={locale === "ja" ? "メインナビゲーション" : "Main navigation"}
           className="desktop-nav"
         >
           {navigationItems.map(({ path, label }) => (
@@ -118,7 +112,11 @@ export default function Header({ locale }: { locale: Locale }) {
         </nav>
         <div className="header-controls">
           <SettingLang locale={locale} onNavigate={closeMenu} />
-          <noscript><a className="menu-fallback" href="#footer-nav">{c.menu}</a></noscript>
+          <noscript>
+            <a className="menu-fallback" href="#footer-nav">
+              {c.menu}
+            </a>
+          </noscript>
           <button
             className="menu-toggle"
             ref={toggle}
@@ -127,7 +125,11 @@ export default function Header({ locale }: { locale: Locale }) {
             aria-label={menuOpen ? c.closeMenu : c.menu}
             onClick={() => setMenuPath(menuOpen ? null : pathname)}
           >
-            {menuOpen ? <X size={28} strokeWidth={1.6} aria-hidden="true" /> : <span aria-hidden="true" className="hamburger" />}
+            {menuOpen ? (
+              <X size={28} strokeWidth={1.6} aria-hidden="true" />
+            ) : (
+              <span aria-hidden="true" className="hamburger" />
+            )}
           </button>
         </div>
       </div>
@@ -135,9 +137,7 @@ export default function Header({ locale }: { locale: Locale }) {
         id="mobile-menu"
         className="mobile-nav"
         hidden={!menuOpen}
-        aria-label={
-          locale === "ja" ? "モバイルナビゲーション" : "Mobile navigation"
-        }
+        aria-label={locale === "ja" ? "モバイルナビゲーション" : "Mobile navigation"}
       >
         <div className="mobile-destinations">
           {navigationItems.map(({ path, label }, index) => (

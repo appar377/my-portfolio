@@ -12,7 +12,10 @@ import { entries, filters } from "../src/content/work-index.ts";
 import { navigationItems } from "../src/content/navigation.ts";
 
 test("six existing work routes and kinds remain separate from studio products", () => {
-  assert.deepEqual(caseStudies.map((study) => study.id), workCases.map((work) => work.id));
+  assert.deepEqual(
+    caseStudies.map((study) => study.id),
+    workCases.map((work) => work.id),
+  );
   assert.equal(caseStudies.length, 6);
   const game = caseFor("web-card-game");
   assert.equal(game.field.ja, "ブラウザゲーム開発");
@@ -22,7 +25,10 @@ test("six existing work routes and kinds remain separate from studio products", 
   assert.match(game.result.ja, /リアルタイム通信.*ユーザーテスト/);
   assert.match(game.result.en, /real time.*user testing/i);
   const copy = JSON.stringify([caseStudies, careerItems, workCases]);
-  assert.doesNotMatch(copy, /[有無]償|[有無]報酬|[有無]給|pro[\s-]*bono|\b(?:un)?paid\b|free of charge/i);
+  assert.doesNotMatch(
+    copy,
+    /[有無]償|[有無]報酬|[有無]給|pro[\s-]*bono|\b(?:un)?paid\b|free of charge/i,
+  );
   for (const entry of caseStudies) {
     assert.ok(existsSync("public/images/atelier/" + entry.photo + ".webp"));
     for (const text of [entry.challenge, entry.responsibility, entry.result, entry.field]) {
@@ -36,10 +42,14 @@ test("six existing work routes and kinds remain separate from studio products", 
 });
 
 test("product destinations and status are explicit in both languages", () => {
-  assert.deepEqual(studioProducts.map((app) => app.id), ["mame-no-komichi", "yusuke-kitchen", "experience-journal"]);
-  assert.deepEqual(studioProducts.flatMap((app) => appUsageLinks(app).map((link) => link.url)), [
-    "https://mame-no-komichi.vercel.app/", "https://yusukekitchen.com/",
-  ]);
+  assert.deepEqual(
+    studioProducts.map((app) => app.id),
+    ["mame-no-komichi", "yusuke-kitchen", "experience-journal"],
+  );
+  assert.deepEqual(
+    studioProducts.flatMap((app) => appUsageLinks(app).map((link) => link.url)),
+    ["https://mame-no-komichi.vercel.app/", "https://yusukekitchen.com/"],
+  );
   for (const product of studioProducts) {
     assert.ok(existsSync("src/content/archive/images/studio/" + product.id + ".svg"));
     assert.equal(existsSync("public/images/studio/" + product.id + ".svg"), false);
@@ -59,46 +69,69 @@ test("service links, review and human acceptance have matching copy", () => {
   }
   assert.match(quality.ja.body, /コードレビュー、受入条件の確認は人/);
   assert.match(quality.en.body, /People.*review code.*acceptance criteria/);
-  assert.deepEqual(navigationItems.map((item) => item.path), ["creations", "services", "about", "contact"]);
+  assert.deepEqual(
+    navigationItems.map((item) => item.path),
+    ["creations", "services", "about", "contact"],
+  );
 });
 
 test("enquiry template cannot submit or send personal data", () => {
   assert.equal(contactFormEnabled, false);
-  const source = ["src/app/[locale]/contact/page.tsx", "src/components/EnquiryMemo.tsx", "src/components/Worksheet.tsx", "src/content/studio-pages.ts"]
-    .map((file) => readFileSync(file, "utf8")).join("\n");
+  const source = [
+    "src/app/[locale]/contact/page.tsx",
+    "src/components/EnquiryMemo.tsx",
+    "src/components/Worksheet.tsx",
+    "src/content/studio-pages.ts",
+  ]
+    .map((file) => readFileSync(file, "utf8"))
+    .join("\n");
   assert.match(source, /受付準備中/);
   assert.match(copy.ja.notice, /受付準備中.*送信できません/);
   assert.match(copy.en.notice, /not open yet.*copy or save.*Nothing is sent/);
-  assert.equal(copy.ja.prompts.length,5);
-  assert.equal(copy.en.prompts.length,5);
+  assert.equal(copy.ja.prompts.length, 5);
+  assert.equal(copy.en.prompts.length, 5);
   assert.match(source, /navigator.clipboard.writeText/);
   assert.match(source, /download=/);
-  assert.doesNotMatch(source, /<form|<input|<textarea|fetch\(|mailto:|localStorage|sessionStorage|sendBeacon|\/api\/contact/);
+  assert.doesNotMatch(
+    source,
+    /<form|<input|<textarea|fetch\(|mailto:|localStorage|sessionStorage|sendBeacon|\/api\/contact/,
+  );
 });
 
 test("the live directory and both languages use the same six client records", () => {
-  assert.deepEqual(entries.map(({id}) => id),workCases.map(({id}) => id));
-  assert.deepEqual(entries.map(({filter}) => filter),workCases.map(({category}) => category));
+  assert.deepEqual(
+    entries.map(({ id }) => id),
+    workCases.map(({ id }) => id),
+  );
+  assert.deepEqual(
+    entries.map(({ filter }) => filter),
+    workCases.map(({ category }) => category),
+  );
   assert.equal(entries[5].ja.name, "ブラウザ向けカードゲーム");
   assert.equal(entries[5].en.name, "Browser card game");
   for (const locale of ["ja", "en"] as const) {
-    assert.equal(copy[locale].filters.length,filters.length);
-    assert.equal(copy[locale].stages.length,3);
+    assert.equal(copy[locale].filters.length, filters.length);
+    assert.equal(copy[locale].stages.length, 3);
     for (const service of copy[locale].services) assert.ok(caseFor(service.work));
     for (const work of entries) {
       assert.ok(existsSync("public/optics/" + work.image + ".webp"));
-      assert.ok(work[locale].caption && work[locale].name && work[locale].headline && work[locale].summary);
+      assert.ok(
+        work[locale].caption && work[locale].name && work[locale].headline && work[locale].summary,
+      );
     }
   }
-  assert.match(copy.ja.quality[1],/仕様.*レビュー.*確認するのは人/);
-  assert.match(copy.en.quality[1],/People decide.*review.*check/);
-  assert.doesNotMatch(JSON.stringify([entries,copy,navigationItems]),/[無有]償|プロボノ|pro[ -]*bono|\b(?:un)?paid\b|自社プロダクト|技術記事|豆の小径|雄介の台所|体験記録|Orifolio/i);
+  assert.match(copy.ja.quality[1], /仕様.*レビュー.*確認するのは人/);
+  assert.match(copy.en.quality[1], /People decide.*review.*check/);
+  assert.doesNotMatch(
+    JSON.stringify([entries, copy, navigationItems]),
+    /[無有]償|プロボノ|pro[ -]*bono|\b(?:un)?paid\b|自社プロダクト|技術記事|豆の小径|雄介の台所|体験記録|Orifolio/i,
+  );
 });
 
 test("unlisted product and notes routes have no public content", () => {
-  for (const path of ["apps","apps/[id]","blog","blog/[id]"]) {
-    const route=readFileSync("src/app/[locale]/"+path+"/page.tsx","utf8");
-    assert.match(route,/redirect\(.*creations/);
-    assert.doesNotMatch(route,/appProjects|blogCopy|technicalNotesUrl/);
+  for (const path of ["apps", "apps/[id]", "blog", "blog/[id]"]) {
+    const route = readFileSync("src/app/[locale]/" + path + "/page.tsx", "utf8");
+    assert.match(route, /redirect\(.*creations/);
+    assert.doesNotMatch(route, /appProjects|blogCopy|technicalNotesUrl/);
   }
 });

@@ -19,7 +19,10 @@ export function generateStaticParams() {
 
 export async function generateMetadata({ params }: Pick<Props, "params">): Promise<Metadata> {
   const locale = await setPageLocale(params);
-  const title = locale === "ja" ? "業務システムの改修・Web・アプリ開発" : "Business software, web and mobile development";
+  const title =
+    locale === "ja"
+      ? "業務システムの改修・Web・アプリ開発"
+      : "Business software, web and mobile development";
   return {
     title: { default: "Abocado | " + title, template: "%s | Abocado" },
     description: copy[locale].lead,
@@ -42,23 +45,44 @@ export default async function LocaleLayout({ children, params }: Props) {
             .film::after { opacity: 1; background: linear-gradient(transparent 88%, #092144); }
           `}</style>
         </noscript>
-        <a className="skip-link" href="#main-content">{ja ? "本文へ移動" : "Skip to content"}</a>
+        <a className="skip-link" href="#main-content">
+          {ja ? "本文へ移動" : "Skip to content"}
+        </a>
         <Header locale={locale} />
-        <main id="main-content" tabIndex={-1}>{children}</main>
+        <main id="main-content" tabIndex={-1}>
+          {children}
+        </main>
         <footer className="site-footer">
           <div className="page-width footer-layout">
-            <Link className="footer-brand" href={`/${locale}`} aria-label={ja ? "Abocado ホーム" : "Abocado home"}>
+            <Link
+              className="footer-brand"
+              href={`/${locale}`}
+              aria-label={ja ? "Abocado ホーム" : "Abocado home"}
+            >
               <BrandMark />
             </Link>
-            <nav id="footer-nav" className="footer-links" aria-label={ja ? "フッターナビゲーション" : "Footer navigation"}>
+            <nav
+              id="footer-nav"
+              className="footer-links"
+              aria-label={ja ? "フッターナビゲーション" : "Footer navigation"}
+            >
               {navigationItems.map(({ path, label }) => (
-                <Link key={path} href={`/${locale}/${path}`}>{label[locale]}</Link>
+                <Link key={path} href={`/${locale}/${path}`}>
+                  {label[locale]}
+                </Link>
               ))}
             </nav>
             <SettingLang locale={locale} />
             <div className="footer-meta">
               <small>© Abocado</small>
-              <a href="https://github.com/appar377/my-portfolio" target="_blank" rel="noopener noreferrer" lang="en">GitHub ↗</a>
+              <a
+                href="https://github.com/appar377/my-portfolio"
+                target="_blank"
+                rel="noopener noreferrer"
+                lang="en"
+              >
+                GitHub ↗
+              </a>
             </div>
           </div>
         </footer>

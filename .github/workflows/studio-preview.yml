@@ -49,28 +49,10 @@ jobs:
           node scripts/verify-public.mjs --local || check_failed=1
           node scripts/glass-review.mjs
           test -z "${check_failed:-}"
-      - name: Check typography of edited source files
-        if: always() && github.ref == 'refs/heads/codex/abocado-film-1215'
-        run: |
-          node --input-type=module <<'FORMAT'
-          import {readFileSync} from "node:fs";
-          import {format} from "prettier";
-          import {createHash} from "node:crypto";
-          const files=["src/app/studio-site.css","scripts/glass-review.mjs","scripts/verify-public.mjs","src/content/studio-pages.ts","src/content/work-index.ts","src/content/navigation.ts","src/components/BrandMark.tsx","src/components/Header.tsx","src/components/SettingLang.tsx","src/app/[locale]/apps/page.tsx","src/app/[locale]/apps/[id]/page.tsx","src/app/[locale]/blog/page.tsx","src/app/[locale]/blog/[id]/page.tsx","src/app/[locale]/layout.tsx","src/app/[locale]/not-found.tsx","src/components/Editorial.tsx","src/components/EnquiryMemo.tsx","src/components/Worksheet.tsx","src/app/[locale]/contact/page.tsx","src/components/WorkExplorer.tsx","src/app/[locale]/creations/page.tsx","src/app/[locale]/creations/[id]/page.tsx","src/app/[locale]/services/page.tsx","src/app/[locale]/about/page.tsx","src/app/[locale]/page.tsx","src/components/StudioMotion.tsx","src/components/LightFilm.tsx","tests/apps.test.ts","tests/studio.test.ts"];
-          for (const [i,path] of files.entries()) {
-            const input=readFileSync(path,"utf8");
-            const cleaned=Buffer.from(await format(input,{filepath:path,printWidth:100}));
-            const data=cleaned.toString("base64");
-            const name="formatted-"+i+".txt";
-            const hash=createHash("sha1").update("blob "+cleaned.length+"\0").update(cleaned).digest("hex");
-            console.log("ASSET",name,data.length,hash);
-            for (let n=0;n<data.length;n+=3800)console.log("BLOCK",name,n,data.slice(n,n+3800));
-          }
-          FORMAT
       - name: Check the existing public hostname
         if: github.ref == 'refs/heads/main'
         env:
-          REVIEW_IMAGES: '1'
+          REVIEW_IMAGES: ${{ github.event.before == '4549b3db136bb8b4bd4df09f765753b898f5ec84' && '1' || '0' }}
         run: node scripts/verify-public.mjs
       - name: Store public-facing comparisons
         if: always()

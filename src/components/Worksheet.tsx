@@ -19,15 +19,40 @@ export default function Worksheet({ locale, home = false }: { locale: Locale; ho
         <div className="sheet-copy">
           {home ? (
             <Link className="kicker sheet-link" href={`/${locale}/contact`}>
-              {ja ? "お問い合わせ" : "Contact"}<MoveRight aria-hidden="true" />
+              {ja ? "お問い合わせ" : "Contact"}
+              <MoveRight aria-hidden="true" />
             </Link>
-          ) : <p className="kicker">{ja ? "お問い合わせ" : "Contact"}</p>}
+          ) : (
+            <p className="kicker">{ja ? "お問い合わせ" : "Contact"}</p>
+          )}
           <Title>
-            {home ? <EndMark>{c.sheetTitle}</EndMark> :
-              ja ? <>まず、困っている<br /><EndMark>作業をひとつ。</EndMark></> :
-              <>Start with one task<br /><EndMark>you’d like to change.</EndMark></>}
+            {home ? (
+              <EndMark>{c.sheetTitle}</EndMark>
+            ) : ja ? (
+              <>
+                まず、困っている
+                <br />
+                <EndMark>作業をひとつ。</EndMark>
+              </>
+            ) : (
+              <>
+                Start with one task
+                <br />
+                <EndMark>you’d like to change.</EndMark>
+              </>
+            )}
           </Title>
-          <p className="notice">{ja ? <>お問い合わせは受付準備中です。<br />このページからは送信できません。</> : c.notice}</p>
+          <p className="notice">
+            {ja ? (
+              <>
+                お問い合わせは受付準備中です。
+                <br />
+                このページからは送信できません。
+              </>
+            ) : (
+              c.notice
+            )}
+          </p>
           <EnquiryMemo locale={locale} prompts={c.prompts} actions={c.actions} />
         </div>
       </div>

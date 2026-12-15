@@ -13,8 +13,9 @@ export default function WorkExplorer({ locale, labels, home = false }: Props) {
   const [filter, setFilter] = useState<Filter>("all");
   const [active, setActive] = useState("");
   const ja = locale === "ja";
-  const available = home ? entries.slice(0,2) :
-    entries.filter((item) => filter === "all" || item.filter === filter);
+  const available = home
+    ? entries.slice(0, 2)
+    : entries.filter((item) => filter === "all" || item.filter === filter);
   const front = available.find((item) => item.id === active) ?? available[0];
   const behind = available.find((item) => item.id !== front.id);
   const route = `/${locale}/creations/`;
@@ -46,30 +47,54 @@ export default function WorkExplorer({ locale, labels, home = false }: Props) {
       {!home && (
         <>
           <div className="filters" role="group" aria-label={ja ? "事例を絞り込む" : "Filter work"}>
-            {filters.map((key,i) => (
-              <button type="button" key={key} aria-pressed={filter === key}
-                aria-controls="results" onClick={() => select(key)}>{labels[i]}</button>
+            {filters.map((key, i) => (
+              <button
+                type="button"
+                key={key}
+                aria-pressed={filter === key}
+                aria-controls="results"
+                onClick={() => select(key)}
+              >
+                {labels[i]}
+              </button>
             ))}
           </div>
           <p className="sr-only" role="status">
-            {ja ? `${available.length}件の事例` : `${available.length} project${available.length === 1 ? "" : "s"}`}
+            {ja
+              ? `${available.length}件の事例`
+              : `${available.length} project${available.length === 1 ? "" : "s"}`}
           </p>
         </>
       )}
       <div className="prints" data-float="35">
-        {behind && <div key={behind.id} className="print back-print" aria-hidden="true"><WorkImage work={behind} /></div>}
-        <Link key={front.id} className="print front-print" href={route + front.id}
-          aria-label={front[locale].name} tabIndex={-1}>
+        {behind && (
+          <div key={behind.id} className="print back-print" aria-hidden="true">
+            <WorkImage work={behind} />
+          </div>
+        )}
+        <Link
+          key={front.id}
+          className="print front-print"
+          href={route + front.id}
+          aria-label={front[locale].name}
+          tabIndex={-1}
+        >
           <WorkImage work={front} priority={!home} />
-          <div className="mobile-print"><WorkImage work={front} mobile priority={!home} /></div>
+          <div className="mobile-print">
+            <WorkImage work={front} mobile priority={!home} />
+          </div>
         </Link>
       </div>
       <ul className="work-list" id="results">
         {available.map((entry) => (
           <li key={entry.id} className={entry.id === front.id ? "active" : undefined}>
-            <Link href={route + entry.id}
+            <Link
+              href={route + entry.id}
               onFocus={() => setActive(entry.id)}
-              onPointerEnter={(event) => { if (event.pointerType === "mouse") setActive(entry.id); }}>
+              onPointerEnter={(event) => {
+                if (event.pointerType === "mouse") setActive(entry.id);
+              }}
+            >
               <span className="work-name">{entry[locale].name}</span>
               <MoveRight className="row-arrow" aria-hidden="true" />
               <ArrowUpRight className="mobile-arrow" aria-hidden="true" />

@@ -38,16 +38,28 @@ export default async function Detail({ params }: Props) {
     <>
       <article className="page-width inner-page case-page">
         <Link className="back-link" href={`/${locale}/creations`}>
-          <MoveLeft aria-hidden="true" />{ja ? "開発事例一覧" : "All work"}
+          <MoveLeft aria-hidden="true" />
+          {ja ? "開発事例一覧" : "All work"}
         </Link>
         <header className="case-intro">
           <div>
             <p className="kicker">{work[locale].name}</p>
-            <h1>{ja && work.image === "car" ? (
-              <>在庫を探せる<span className="case-line">管理画面。</span>写真を送り直せる<span className="case-line"><EndMark>アプリ。</EndMark></span></>
-            ) : <EndMark>{work[locale].headline}</EndMark>}</h1>
+            <h1>
+              {ja && work.image === "car" ? (
+                <>
+                  在庫を探せる<span className="case-line">管理画面。</span>写真を送り直せる
+                  <span className="case-line">
+                    <EndMark>アプリ。</EndMark>
+                  </span>
+                </>
+              ) : (
+                <EndMark>{work[locale].headline}</EndMark>
+              )}
+            </h1>
           </div>
-          <div className="case-photo"><WorkImage work={work} priority /></div>
+          <div className="case-photo">
+            <WorkImage work={work} priority />
+          </div>
         </header>
         <div className="case-sections">
           {sections.map((text, i) => (
@@ -65,7 +77,9 @@ export default async function Detail({ params }: Props) {
               <p>{body[locale]}</p>
             </section>
           ))}
-          <p className="stack" lang="en">{detail.technologies.join("  ·  ")}</p>
+          <p className="stack" lang="en">
+            {detail.technologies.join("  ·  ")}
+          </p>
           {!/確認中|to be confirmed/.test(detail.period[locale]) && <p>{detail.period[locale]}</p>}
         </details>
         <p className="small">{c.note}</p>
