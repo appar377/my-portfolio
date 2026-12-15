@@ -126,7 +126,13 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+          sparse-checkout: optics/compat.mjs
+          sparse-checkout-cone-mode: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
           ref: 437353ad97dab8dd09cd31981ca1a5443f0bebc9
+          path: web-app
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: "22"
@@ -136,7 +142,8 @@ jobs:
           sudo apt-get install -y -qq -o Acquire::Retries=3 fonts-noto-cjk gstreamer1.0-libav
           npm install --ignore-scripts --no-package-lock --prefix "$RUNNER_TEMP/review" playwright-core@1.56.1 sharp@0.34.5
           node "$RUNNER_TEMP/review/node_modules/playwright-core/cli.js" install --with-deps webkit
-      - name: Run the WebKit navigation and media checks
+      - name: Isolate reload across local WebKit media, navigation and history variants
+        working-directory: web-app
         env:
           REVIEW_IMAGES: "0"
         run: |
@@ -151,14 +158,14 @@ jobs:
           done
           git rev-parse HEAD | tee webkit-source.txt
           test "$(git rev-parse HEAD)" = 437353ad97dab8dd09cd31981ca1a5443f0bebc9
-          node scripts/webkit-review.mjs
+          node ../optics/compat.mjs
       - name: Store WebKit review
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: optics-compat-437353ad-${{ github.sha }}
           path: |
-            webkit-review/
-            webkit-source.txt
+            web-app/webkit-review/
+            web-app/webkit-source.txt
           if-no-files-found: warn
           retention-days: 30
