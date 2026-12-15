@@ -36,11 +36,20 @@ async function test(width, height, lang) {
   report.flows.push(log);
   page.setDefaultTimeout(9000);
   page.on("pageerror", (e) => report.errors.push([tag, e.message.slice(0, 140)]));
-  await page.route("**/*", (route) => {
-    const req = route.request();
-    if (req.method() === "GET" && new URL(req.url()).origin === origin) return route.continue();
-    return route.abort();
+  // Collect local requests without intercepting WebKit's byte-range media loads.
+  // The runner never follows a remote link. Detect unexpected traffic.
+  const timeline = [];
+  const stamp = (event) => {
+    const url = new URL(page.url());
+    timeline.push([event, url.pathname, url.hash]);
+  };
+  page.on("request", (req) => {
+    if (req.method() !== "GET" || new URL(req.url()).origin !== origin)
+      report.errors.push([tag, "unexpected request", req.method(), req.resourceType()]);
   });
+  page.on("framenavigated", (f) => { if (f === page.mainFrame()) stamp("commit"); });
+  page.on("domcontentloaded", () => stamp("DOM"));
+  page.on("load", () => stamp("load"));
   const open = async (route) => {
     const res = await page.goto(origin + home + route, { waitUntil: "load" });
     assert.equal(res.status(), 200);
@@ -111,10 +120,21 @@ async function test(width, height, lang) {
     const alt = lang === "ja" ? "/en" : "/ja";
     const switcher = '.site-footer .language-switch a:not([aria-current])';
     assert.equal(await page.locator(switcher).getAttribute("href"), alt + "#contact");
-    await tap(switcher);
-    await page.waitForURL(origin + alt + "#contact");
+    await page.locator(switcher).evaluate((el) =>
+      el.scrollIntoView({ block: "center", behavior: "instant" }));
+    await page.waitForFunction((selector) => {
+      const el = document.querySelector(selector);
+      const r = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+    }, switcher);
+    stamp("language");
+    if (phone) await page.locator(switcher).tap({ noWaitAfter: true });
+    else await page.locator(switcher).click({ noWaitAfter: true });
+    await page.waitForURL(origin + alt + "#contact", { waitUntil: "commit", timeout: 14000 });
     await page.waitForFunction((lang) => document.documentElement.lang === lang, alt.slice(1));
+    await page.waitForSelector(".story[data-depth]");
     await visible();
+    await page.waitForLoadState("load");
     log.checks.push("Back / locale #contact");
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.waitForFunction(() => !document.querySelector(".story[data-depth]"));
@@ -130,7 +150,9 @@ async function test(width, height, lang) {
       "/creations/workflow-automation", "/creations/investment-information", "/creations/recruitment-matching",
       "/creations/messaging-automation", "/creations/web-card-game"]) await open(path);
   } catch (error) {
-    report.errors.push([tag, error.message.slice(0, 460), error.stack?.split("\n")
+    stamp("failed");
+    console.log("WEBKIT_NAV", tag, JSON.stringify(timeline.slice(-14)));
+    report.errors.push([tag, error.message.slice(0, 600), error.stack?.split("\n")
       .filter((line) => line.includes("webkit-review.mjs")).slice(0, 2)]);
     await still(page, tag + "-failed").catch(() => {});
   } finally {

@@ -1,4 +1,5 @@
 // Verify a public production release without credentials, form requests, or notifications.
+import { waitForLanding } from "./contact-landing.mjs";
 import { strict as assert } from "node:assert";
 import { createRequire } from "node:module";
 import { mkdir, writeFile, readFile } from "node:fs/promises";
@@ -239,19 +240,13 @@ async function exercise(browser, lang, width, height) {
     const nav = onPhone ? ".mobile-nav" : ".desktop-nav";
     await page.locator(nav + ' a[href="#contact"]').click();
     await page.waitForURL(origin + path + "#contact");
-    await page.waitForFunction(() => {
-      const r = document.querySelector("#contact .notice").getBoundingClientRect();
-      return r.top > 0 && r.bottom < innerHeight &&
-        document.querySelector(".passage").hidden &&
-        Math.abs(document.querySelector("#contact").getBoundingClientRect().top) < 2;
-    });
-    await page.locator("#contact .template-actions a").click({ trial: true });
-    await page.waitForFunction(() => Math.abs(document.querySelector("#contact").getBoundingClientRect().top) < 3);
+    const contacts = await waitForLanding(page);
     const alt = lang === "ja" ? "/en" : "/ja";
     assert.equal(await page.locator(".site-footer .language-switch a:not([aria-current])")
       .getAttribute("href"), alt + "#contact");
     await capture(page, name + "-last");
-    await page.locator("#contact .sheet-link").click({ trial: true });
+    assert.ok(await page.locator("#contact .sheet-link").evaluate((el, [x,y]) =>
+      el.contains(document.elementFromPoint(x, y)), contacts.targets[0]));
     await page.waitForFunction(() => document.querySelector(".passage").hidden &&
       Math.abs(document.querySelector("#contact").getBoundingClientRect().top) < 3);
     await page.goto(origin + path, { waitUntil: "domcontentloaded" });

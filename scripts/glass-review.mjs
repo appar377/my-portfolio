@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { waitForLanding } from "./contact-landing.mjs";
 import { strict as assert } from "node:assert";
 import { createRequire } from "node:module";
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
@@ -1364,38 +1365,21 @@ async function storyTurns(width, height, lang) {
     if (mobile) await page.locator(".menu-toggle").click();
     await page.locator((mobile ? ".mobile-nav" : ".desktop-nav") + ' a[href="#contact"]').click();
     await page.waitForURL(base + root + "#contact");
-    await page.waitForFunction(() => {
-      const rect = document.querySelector("#contact .notice").getBoundingClientRect();
-      return rect.top >= 0 && rect.bottom <= innerHeight &&
-        document.querySelector(".passage").hidden &&
-        Math.abs(document.querySelector("#contact").getBoundingClientRect().top) < 2;
-    });
-    await page.locator("#contact a[download]").click({ trial: true });
-    const inspectContact = async () => page.locator("#contact .sheet-link").evaluate((link) => {
-      const rect = link.getBoundingClientRect();
-      const hero = document.querySelector(".site-header");
-      const hit = document.elementFromPoint(rect.x + rect.width/2, rect.y + rect.height/2);
-      return [scrollY, Math.round(rect.y), Math.round(rect.width),
-        Math.round(hero.getBoundingClientRect().bottom), hero.className,
-        hit?.tagName, String(hit?.className), link.contains(hit), !!link.closest("[inert]"),
-        getComputedStyle(link).pointerEvents, document.querySelector(".passage").hidden];
-    });
-    const homePose = await inspectContact();
-    if (phone) {
-      // Touch the live target without an implicit scroll. A delayed jump
-      // after settling is a defect even if the browser could scroll it back.
-      await page.waitForTimeout(380);
-      console.log("CONTACT_HOLD", tag, JSON.stringify(await inspectContact()));
-      assert.ok((await inspectContact())[7], "Contact target drifted " + tag);
-    }
-    console.log("CONTACT_TARGET", tag, JSON.stringify(homePose));
-    const target = page.locator("#contact .sheet-link");
-    await (phone ? target.tap() : target.click()).catch(async (error) => {
-      console.log("CONTACT_BLOCK", tag, JSON.stringify(await inspectContact()));
-      console.log("CLICK_TRACE", tag, error.message.replace(/\s+/g, " ").slice(0,1550));
-      await view(page, "blocked-" + tag, false, true, 850);
-      throw error;
-    });
+    const contacts = await waitForLanding(page);
+    const touch = async ([x, y]) => {
+      if (page.viewportSize().width < 500) await page.touchscreen.tap(x, y);
+      else await page.mouse.click(x, y);
+    };
+    console.log("CONTACT_TARGET", tag, JSON.stringify(contacts.trace.at(-1)));
+    const saved = page.waitForEvent("download");
+    await touch(contacts.targets[2]);
+    assert.equal((await saved).suggestedFilename(), "abocado-" + lang + ".txt");
+    await page.waitForTimeout(300);
+    assert.ok(await page.locator("#contact .sheet-link").evaluate((el, [x,y]) =>
+      el.contains(document.elementFromPoint(x, y)) &&
+        Math.abs(document.querySelector("#contact").getBoundingClientRect().top) < 2, contacts.targets[0]),
+      "Contact link moved after download");
+    await touch(contacts.targets[0]);
     await page.waitForURL(base + root + "/contact");
     await page.locator(".contact-page .brief li").first().waitFor();
     await ready(page);
