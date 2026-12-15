@@ -126,7 +126,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-          ref: 34a7dd33aa460e29afb037d322dce56a1ef53886
+          ref: 889bb50e0da118113294428f296ba17a84d3c00c
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: "22"
@@ -150,14 +150,14 @@ jobs:
             sleep 1
           done
           git rev-parse HEAD | tee webkit-source.txt
-          test "$(git rev-parse HEAD)" = 34a7dd33aa460e29afb037d322dce56a1ef53886
+          test "$(git rev-parse HEAD)" = 889bb50e0da118113294428f296ba17a84d3c00c
           node -p 'require(process.env.RUNNER_TEMP+"/review/node_modules/playwright-core/browsers.json").browsers.find(b=>b.name==="webkit").revision'
           node scripts/webkit-review.mjs
       - name: Store WebKit review
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: webkit-1.57.0-34a7dd33-${{ github.sha }}
+          name: webkit-1.57.0-889bb50e-${{ github.sha }}
           path: |
             webkit-review/
             webkit-source.txt
@@ -173,7 +173,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-          ref: 34a7dd33aa460e29afb037d322dce56a1ef53886
+          ref: 889bb50e0da118113294428f296ba17a84d3c00c
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: "22"
@@ -197,14 +197,14 @@ jobs:
             sleep 1
           done
           git rev-parse HEAD | tee webkit-source.txt
-          test "$(git rev-parse HEAD)" = 34a7dd33aa460e29afb037d322dce56a1ef53886
+          test "$(git rev-parse HEAD)" = 889bb50e0da118113294428f296ba17a84d3c00c
           node -p 'require(process.env.RUNNER_TEMP+"/review/node_modules/playwright-core/browsers.json").browsers.find(b=>b.name==="webkit").revision'
           node scripts/webkit-review.mjs
       - name: Store WebKit review
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: webkit-1.58.2-34a7dd33-${{ github.sha }}
+          name: webkit-1.58.2-889bb50e-${{ github.sha }}
           path: |
             webkit-review/
             webkit-source.txt
@@ -222,8 +222,13 @@ jobs:
           path: lab
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: db2dd7b1a99c9366482c14cecd3a04194de291ae
+          ref: 34a7dd33aa460e29afb037d322dce56a1ef53886
           path: before
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 889bb50e0da118113294428f296ba17a84d3c00c
+          path: after
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
@@ -233,10 +238,10 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq fonts-noto-cjk
           npm install --ignore-scripts --no-package-lock --prefix "$RUNNER_TEMP/review" playwright-core@1.56.1
-      - name: Record animation frames on layers-db2dd7b
+      - name: Record animation frames on warm-889bb50
         run: |
           cd before
-          test "$(git rev-parse HEAD)" = db2dd7b1a99c9366482c14cecd3a04194de291ae
+          test "$(git rev-parse HEAD)" = 34a7dd33aa460e29afb037d322dce56a1ef53886
           npm ci
           npm run build
           npm start -- --hostname localhost --port 3077 > "$RUNNER_TEMP/before.log" 2>&1 &
@@ -246,12 +251,23 @@ jobs:
             if curl -fsS http://localhost:3077/ja -o /dev/null; then break; fi
             sleep 1
           done
-          trap 'kill "$before" 2>/dev/null || true' EXIT
-          node lab/optics/frames.mjs before:3077
+          cd after
+          test "$(git rev-parse HEAD)" = 889bb50e0da118113294428f296ba17a84d3c00c
+          npm ci
+          npm run build
+          npm start -- --hostname localhost --port 3078 > "$RUNNER_TEMP/after.log" 2>&1 &
+          after=$!
+          cd ..
+          for attempt in {1..25}; do
+            if curl -fsS http://localhost:3078/ja -o /dev/null; then break; fi
+            sleep 1
+          done
+          trap 'kill "$before" "$after" 2>/dev/null || true' EXIT
+          node lab/optics/frames.mjs before:3077 after:3078
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: scroll-timings-layers-db2dd7b
+          name: scroll-timings-warm-889bb50
           path: timings/
           if-no-files-found: warn
           retention-days: 30
