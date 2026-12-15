@@ -746,3 +746,21 @@ main { overflow: clip; }
   .stage-list p { font-size:clamp(.88rem,3.5vw,1.1rem); }
   .work-page .filters { margin-bottom:5.25vw; }
 }
+
+@media (min-width:371px) and (max-width:534px) {
+  html[lang=ja] .film h1 {
+    width:calc(100% + 3vw);
+    font-size:9.85vw;
+    letter-spacing:.095em;
+    line-height:1.38;
+    margin-top:.456em;
+    margin-bottom:.478em;
+  }
+  html[lang=ja] .film h1 span:last-child { letter-spacing:.067em; }
+  html[lang=ja] .film-deck { letter-spacing:.027em; }
+  .studio-name { letter-spacing:.22em; }
+  .film-title .line-link { margin-top:1.29em; letter-spacing:.056em; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cinema video { visibility:hidden; }
+}

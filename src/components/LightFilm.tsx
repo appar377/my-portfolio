@@ -29,8 +29,8 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
     const portrait = matchMedia(tallQuery);
     const reduced = matchMedia("(prefers-reduced-motion: reduce)");
     let active = true;
-    let visible = true;
-    let waiting = false;
+    let visible = false;
+    let playRequest = 0;
     let request = 0;
     let previous = -1;
     let lastFrame = -1;
@@ -61,7 +61,7 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
         root.style.setProperty("--wash", ease((scroll-.62)/.38).toFixed(4));
         root.dataset.entered = String(scroll > .58);
       }
-      const t = (video.currentTime % 12) / 12;
+      const t = quiet ? 0 : (video.currentTime % 12) / 12;
       const index = Math.floor(t*120) % 120;
       const delta = Math.abs(mouseX-x) + Math.abs(mouseY-y);
       if (delta > .001 || previous !== scroll+depart || lastFrame !== index) {
@@ -94,17 +94,23 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
     };
     const leave = () => { mouseX=mouseY=0; queue(); };
     const playback = () => {
+      if (!active) return;
       if (!visible || document.hidden || reduced.matches || paused || blocked) {
+        playRequest++;
         video.pause();
-      } else if (!waiting && video.paused && video.src) {
-        waiting = true;
+      } else if (video.paused && video.getAttribute("src")) {
+        // play() marks the element playing before its promise resolves. A fast
+        // scroll out and back can abort the old request after the next starts.
+        const requestId = ++playRequest;
         video.play().catch((error) => {
-          if (active && error.name !== "AbortError") setBlocked(true);
-        }).finally(() => { waiting = false; });
+          if (!active || requestId !== playRequest || error.name === "AbortError") return;
+          setBlocked(true);
+        });
       }
       onScroll();
     };
     const loadSource = () => {
+      if (!active) return;
       if (!reduced.matches) {
         const src = "/optics/" + (portrait.matches ? "tall" : "wide") + ".mp4";
         if (video.getAttribute("src") !== src) {
@@ -120,7 +126,11 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
       visible = entry.isIntersecting;
       playback();
     });
-    const fail = () => { setFailed(true); setBlocked(true); };
+    const fail = () => {
+      if (!active || !video.error) return;
+      setFailed(true);
+      setBlocked(true);
+    };
     const resize = new ResizeObserver(onScroll);
     observe.observe(root);
     resize.observe(root);
@@ -133,6 +143,8 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
     portrait.addEventListener("change", loadSource);
     window.addEventListener("scroll", onScroll, { passive:true });
     document.addEventListener("visibilitychange", playback);
+    const bounds = root.getBoundingClientRect();
+    visible = bounds.top < innerHeight && bounds.bottom > 0;
     loadSource();
     return () => {
       active = false;

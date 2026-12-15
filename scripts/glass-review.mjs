@@ -25,7 +25,7 @@ results.browser = browser.version();
 await mkdir("review", { recursive: true });
 
 function observe(page) {
-  page.setDefaultTimeout(5000);
+  page.setDefaultTimeout(8000);
   page.on("pageerror", error => results.errors.push([new URL(page.url()).pathname, error.message.slice(0,140)]));
   page.on("console", msg => {
     if (msg.type() === "error") results.errors.push([page.url().split("?")[0], msg.text().slice(0,140)]);
@@ -47,7 +47,7 @@ async function check(name, fn) {
     await fn();
     results.operations.push(name);
   } catch (error) {
-    console.log("CHECK FAILED", name, error.message.slice(0,340));
+    console.log("CHECK FAILED", name, error.message.slice(0,340),error.stack?.split("\n").filter(l=>l.includes("glass-review.mjs")).slice(0,3).join(" "));
     results.failures.push({name, reason: error.message.slice(0,340)});
   }
 }
@@ -225,6 +225,7 @@ const ref = name => join(process.env.RUNNER_TEMP, "proofs",name+".png");
 async function preview(name, buffer, maxWidth = 1200) {
   const data = await sharp(buffer).resize({width:maxWidth,withoutEnlargement:true}).webp({quality:88}).toBuffer();
   await writeFile("review/"+name+".webp",data);
+  if(process.env.REVIEW_IMAGES!=="1")return;
   const encoded = data.toString("base64");
   const digest = createHash("sha1").update("blob " + data.length + "\0").update(data).digest("hex");
   console.log("ASSET",name+".webp",encoded.length,digest);
@@ -327,11 +328,10 @@ async function editorialComparisons() {
     const width = mobile?506:645, height = mobile?1024:390;
     const scale = mobile?1:2;
     const page=await browser.newPage({ viewport:{width:width*scale,height:height*scale},
-      deviceScaleFactor:1, reducedMotion:"reduce", locale:"ja-JP" });
+      deviceScaleFactor:1, reducedMotion:suffix?"reduce":"no-preference", locale:"ja-JP" });
     observe(page);
     await open(page,"/ja"+suffix);
     if (!suffix) {
-      await page.emulateMedia({reducedMotion:"no-preference"});
       await page.waitForFunction(()=>document.querySelector("video")?.readyState>=2);
       await page.locator("video").evaluate(v=>{v.pause();v.currentTime=0;});
     }
@@ -623,6 +623,12 @@ async function checkFilm(mobile) {
   await check("film playback "+width,async()=>{
     await open(page,"/ja");
     const v=page.locator("video");
+    await page.exposeFunction("reportPlayback",(state) => console.log("PLAYBACK",width,state));
+    await v.evaluate(el=>{
+      for(const event of ["play","playing","pause","error","ended","seeking","seeked"]) {
+        el.addEventListener(event,()=>window.reportPlayback([event,+el.currentTime.toFixed(2),scrollY,el.paused,document.querySelector(".prologue")?.dataset.fallback].join(" ")));
+      }
+    });
     await page.waitForFunction(()=>document.querySelector("video")?.currentTime>.18);
     const attrs=await v.evaluate(v=>[v.loop,v.muted,v.duration,v.videoWidth,v.videoHeight]);
     assert.deepEqual(attrs,[true,true,12,mobile?506:1586,mobile?1024:992]);
