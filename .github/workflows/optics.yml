@@ -33,7 +33,7 @@ jobs:
           path: output/
           retention-days: 7
   model:
-    if: ${{ !contains(github.event.head_commit.message, '[pace]') && !contains(github.event.head_commit.message, '[webkit26]') }}
+    if: ${{ !contains(github.event.head_commit.message, '[pace]') && !contains(github.event.head_commit.message, '[pace]') && !contains(github.event.head_commit.message, '[webkit26]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -225,6 +225,11 @@ jobs:
           ref: 34a7dd33aa460e29afb037d322dce56a1ef53886
           path: before
           persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 971ad78848d4e348c00e610f56d23a890245923c
+          path: after
+          persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: "22"
@@ -233,7 +238,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq fonts-noto-cjk
           npm install --ignore-scripts --no-package-lock --prefix "$RUNNER_TEMP/review" playwright-core@1.56.1
-      - name: Record animation frames on current-34a7dd3
+      - name: Record animation frames on track-971ad78
         run: |
           cd before
           test "$(git rev-parse HEAD)" = 34a7dd33aa460e29afb037d322dce56a1ef53886
@@ -246,12 +251,23 @@ jobs:
             if curl -fsS http://localhost:3077/ja -o /dev/null; then break; fi
             sleep 1
           done
-          trap 'kill "$before" 2>/dev/null || true' EXIT
-          node lab/optics/frames.mjs before:3077
+          cd after
+          test "$(git rev-parse HEAD)" = 971ad78848d4e348c00e610f56d23a890245923c
+          npm ci
+          npm run build
+          npm start -- --hostname localhost --port 3078 > "$RUNNER_TEMP/after.log" 2>&1 &
+          after=$!
+          cd ..
+          for attempt in {1..25}; do
+            if curl -fsS http://localhost:3078/ja -o /dev/null; then break; fi
+            sleep 1
+          done
+          trap 'kill "$before" "$after" 2>/dev/null || true' EXIT
+          node lab/optics/frames.mjs before:3077 after:3078
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: scroll-timings-current-34a7dd3
+          name: scroll-timings-track-971ad78
           path: timings/
           if-no-files-found: warn
           retention-days: 30
