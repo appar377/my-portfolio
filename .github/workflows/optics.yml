@@ -68,3 +68,24 @@ jobs:
           name: studio-models
           path: render/*.blend
           retention-days: 30
+  type:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Subset the studio fonts from locked upstream objects
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install --no-install-recommends -y -qq fonttools python3-brotli
+          mkdir -p output
+          fonts="https://raw.githubusercontent.com/google/fonts/99c71a05dd6b9e1224bd42d3ecef52ad91f72f65/ofl"
+          curl -fsSL --retry 3 "$fonts/notosansjp/NotoSansJP%5Bwght%5D.ttf" -o /tmp/ja.ttf
+          curl -fsSL --retry 3 "$fonts/manrope/Manrope%5Bwght%5D.ttf" -o /tmp/en.ttf
+          test "$(git hash-object /tmp/ja.ttf)" = cdd8f083c1f5928ff3361f8cda4d3fc9462cbe89
+          test "$(git hash-object /tmp/en.ttf)" = 75274da58537d6123b14f2cd0c355ad4681fc2b3
+          cat optics/characters.txt src/content/*.ts src/content/approved/portfolio-v12.json > /tmp/corpus
+          /usr/bin/pyftsubset /tmp/ja.ttf --text-file=/tmp/corpus --unicodes="U+3000-30FF,U+FF01-FF60" --flavor=woff2 --output-file=output/noto-jp.woff2 --layout-features='*'
+          /usr/bin/pyftsubset /tmp/en.ttf --unicodes="U+0020-007E,U+00A0-00FF,U+2010-203A" --flavor=woff2 --output-file=output/manrope.woff2 --layout-features='*'
+          node --input-type=module -e 'import emit from "./optics/emit.mjs";emit("output/noto-jp.woff2");emit("output/manrope.woff2");'

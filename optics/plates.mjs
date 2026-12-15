@@ -16,7 +16,8 @@ const crops = {
   "paper": ["journey",380,1450,507,324],
   "steps-mobile": ["mobile",1050,345,467,240],
   "steps": ["journey",60,1262,802,140],
-  "glass": ["process",0,352,1024,476],
+  "bridge": ["scroll",0,540,1086,265],
+  "trail": ["journey",0,772,470,235],
 };
 async function main() {
   for(const file of fs.readdirSync("optics/proofs")){
@@ -28,6 +29,14 @@ async function main() {
     const crop = sharp(src(id)).extract({left,top,width,height});
     if (name === "paper") {
       const clip = '<svg width="507" height="324"><path fill="white" d="M0 241 Q89 205 144 136 Q230 24 262 22 L506 0 V324 H0Z"/></svg>';
+      crop.composite([{input:Buffer.from(clip),blend:"dest-in"}]);
+    }
+    if (name === "bridge") {
+      const clip = '<svg width="1086" height="265"><path d="M0 0H1086V118L573 177V265H0Z" fill="white"/></svg>';
+      crop.composite([{input:Buffer.from(clip),blend:"dest-in"}]);
+    }
+    if (name === "trail") {
+      const clip = '<svg width="470" height="235"><path fill="white" d="M0 42 Q74 32 139 24 L467 0 L410 18 Q192 46 141 73 Q25 116 79 233 L0 235Z"/></svg>';
       crop.composite([{input:Buffer.from(clip),blend:"dest-in"}]);
     }
     await crop.webp({quality:95,effort:6,smartSubsample:true}).toFile(path);

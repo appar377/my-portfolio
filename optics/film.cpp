@@ -122,18 +122,28 @@ struct Film {
             float blank=mobile?smooth((y-466)/22.f)*max(smooth((x-258)/27.f),smooth((y-496)/25.f))
                        :smooth((y-73)/26.f)*max(smooth((x-736)/36.f),smooth((y-651)/45.f));
             if(mobile){
-                if(y>948 && x>=252) p=mix(p,source(x,945),smooth((y-948)/11.f)*smooth((x-252)/10.f)*smooth((1009-y)/10.f));
+                if(y>934){
+                    float f=smooth((y-934)/23.f);
+                    float travel=(y-934)*.95f;
+                    V shadow=mix(sample(x+travel,934),V{2,19,42},smooth((y-934)/82.f));
+                    p=mix(p,shadow,f*smooth((x-164)/88.f));
+                }
             }else{
-                if(y>899 && x<107)p=mix(p,dark,smooth((y-899)/9.f)*smooth((107-x)/11.f));
+                if(y>873 && x<125)p=mix(p,source(32,y),smooth((y-873)/36.f)*smooth((125-x)/34.f));
                 if(x>=1168 && y>=890){
-                    float t=smooth((x-1168)/10.f)*smooth((y-890)/13.f)*smooth((963-y)/14.f);
+                    float t=smooth((x-1168)/14.f)*smooth((y-890)/13.f)*smooth((963-y)/14.f);
                     float r=sat((y-891)/71.f);
                     p=mix(p,mix(source(x,891),source(x,962),r),t);
                 }
             }
             float dist=hypotf(x+.5f-ball.x,y+.5f-ball.y);
             p=mix(dark,p,blank);
-            p=mix(dark,p,smooth((dist-radius()-3)/9.f));
+            if(dist < radius()+18){
+                // Interpolate the unoccluded plate on either side of the ball.
+                float reach=radius()+20;
+                V unlit=mix(sample(ball.x-reach,y),sample(ball.x+reach,y),sat((x-ball.x+reach)/(2*reach)));
+                p=mix(unlit,p,smooth((dist-radius()-3)/15.f));
+            }
             plate[i]=rgb(p);
             const auto &s=depth[i];
             if(s.id<0)continue;
@@ -169,12 +179,12 @@ struct Film {
             float key=lobe(23*(1-cosf(phi)));
             float floor=lobe(5*(1-sinf(2*phi)));
             float thin=lobe(126*(1-cosf(phi+.076f*g.polish)));
-            float amount=.37f*key+.22f*floor+.36f*thin+.175f*spec;
+            float amount=.37f*key+.225f*floor+.36f*thin+.205f*spec;
             float gleam=(.24f+g.polish*.76f)*amount+g.edge*.18f*spec;
             float weight=g.mask*(.5f+.5f*sat((base.z-68)/110.f));
             // A narrow warm softbox crosses a broader blue sky reflection.
             V fill=mix(V{.42f,.69f,1},V{1,.9f,.76f},.19f+.81f*thin);
-            base=base*(1-.1f*weight*(1-key)*(1-floor));
+            base=base*(1-.075f*weight*(1-key)*(1-floor));
             pixels[g.offset]=rgb(glare(base,fill*(gleam*weight)));
         }
     }
