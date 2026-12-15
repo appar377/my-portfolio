@@ -33,7 +33,7 @@ jobs:
           retention-days: 7
   model:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -44,6 +44,25 @@ jobs:
           sudo apt-get install --no-install-recommends -y -qq blender ffmpeg libpng-dev libwebp-dev
           blender --version | head -n 1
       - run: blender --background --factory-startup --python-exit-code 1 --python optics/model.py
+      - name: Project the optical lighting onto the Blender geometry
+        run: |
+          set -eo pipefail
+          mkdir -p output
+          g++ -O3 -fopenmp -std=c++17 -Wall -Wextra optics/film.cpp -lpng -lwebp -o render/film
+          for variant in wide tall; do
+            size=1586x992
+            if [ "$variant" = tall ]; then size=506x1024; fi
+            OMP_NUM_THREADS=2 render/film "$variant" | ffmpeg -hide_banner -loglevel warning -f rawvideo -pixel_format rgb24 -video_size "$size" -framerate 30 -i - -an -c:v libx264 -threads 2 -preset medium -crf 16 -pix_fmt yuv420p -g 90 -movflags +faststart "output/$variant.mp4"
+            ffprobe -v error -select_streams v:0 -show_entries stream=width,height,duration,nb_frames -of csv "output/$variant.mp4"
+          done
+          du -h output/*
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: studio-film
+          path: output/
+          retention-days: 30
+      - name: Read the finished optical passes
+        run: node --input-type=module -e 'import emit from "./optics/emit.mjs";import {readdirSync} from "node:fs";for(const file of readdirSync("output")) emit("output/"+file);'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: studio-models
