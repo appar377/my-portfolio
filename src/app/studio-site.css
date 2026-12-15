@@ -254,10 +254,9 @@ svg {
   inset-inline: 0;
   z-index: 20;
   color: var(--ink);
-  transition:
-    background 0.35s,
-    transform 0.46s var(--ease),
-    color 0.3s;
+  /* Keep ink and paper paired. A white-to-navy crossfade leaves a
+     grey-on-grey header halfway through a return to the film. */
+  transition: transform 0.38s var(--ease);
 }
 /* Protect the navigation while a dark lens is passing under the new page.
    Let the light fall off below the links, then clear it as the lens opens. */
@@ -270,9 +269,6 @@ svg {
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.22s ease-out;
-}
-body:has(> .passage:not([hidden])) > .site-header:not(.is-home) {
-  transition-property: background, transform;
 }
 body:has(> .passage:not([hidden])) > .site-header:not(.is-home)::before {
   opacity: 1;
@@ -2613,12 +2609,20 @@ main {
     display: block;
     height: var(--pin-distance);
   }
+  /* The pin distance stays based on the small viewport, even when the
+     browser toolbar moves. Extend only the paint behind the bottom edge
+     of a short chapter into the newly exposed area, without reflowing it. */
   .story[data-depth] .chapter-lock {
     position: sticky;
     top: 0;
     background: #f5f7fc;
     overflow: clip;
     pointer-events: none;
+  }
+  @supports (height: 100lvh) {
+    .story[data-depth] .chapter-lock {
+      box-shadow: 0 calc(100lvh - 100svh) #f5f7fc;
+    }
   }
   .story[data-depth] .prologue[data-fallback="true"] + .daylight .chapter-work .chapter-track {
     margin-top: 0;
@@ -2750,8 +2754,13 @@ main {
 body:has(.story[data-depth]) .site-header.scrolled {
   backdrop-filter: none;
 }
-.story[data-depth] .prisms {
+.story[data-depth] .prisms,
+.story[data-depth] .home-services .arch,
+.story[data-depth] .home-services::before {
   mix-blend-mode: normal;
+}
+.story[data-depth] .home-services .arch {
+  filter: none;
 }
 
 .passage {

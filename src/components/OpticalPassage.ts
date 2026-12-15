@@ -125,6 +125,7 @@ function opticalProgram(canvas: HTMLCanvasElement) {
   const frame = gl.getUniformLocation(program, "frame");
   const lens = gl.getUniformLocation(program, "lens");
   const travel = gl.getUniformLocation(program, "travel");
+  let backingWidth = 0, backingHeight = 0;
   return {
     draw(p: Passage, w: number, h: number) {
       // Bound the shading cost independently of devicePixelRatio, including
@@ -132,12 +133,19 @@ function opticalProgram(canvas: HTMLCanvasElement) {
       // The wide caustics are deliberately soft. Keep a fixed budget for
       // their shader. The opening and all type stay at CSS resolution.
       const budget = w < 701 ? 184000 : 264000;
-      const factor = Math.min(1, devicePixelRatio, Math.sqrt(budget / (w * h)));
+      // A mobile toolbar can change innerHeight on every scroll frame.
+      // Reuse the texture across these small height changes. The uniforms
+      // below always correct both axes to the actual viewport.
+      if (w !== backingWidth || w >= 701 || Math.abs(h - backingHeight) > backingHeight * .2) {
+        backingWidth = w;
+        backingHeight = h;
+      }
+      const factor = Math.min(1, devicePixelRatio, Math.sqrt(budget / (w * backingHeight)));
       const width = Math.round(w * factor);
-      const height = Math.round(h * factor);
+      const height = Math.round(backingHeight * factor);
       if (canvas.width !== width || canvas.height !== height) {
-        canvas.width = width;
-        canvas.height = height;
+        if (canvas.width !== width) canvas.width = width;
+        if (canvas.height !== height) canvas.height = height;
         gl.viewport(0, 0, width, height);
       }
       const size = Math.min(w, h);

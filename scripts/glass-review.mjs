@@ -1363,6 +1363,44 @@ async function opticalNavigation(width, height, lang) {
   await page.close();
 }
 
+// Exercise a series of same-width viewport changes during projection.
+// This checks resource reuse, independent of any specific phone toolbar.
+async function phoneHeightChanges() {
+  const page = await browser.newPage({
+    viewport: { width: 390, height: 844 }, locale: "ja", hasTouch: true,
+    isMobile: true, reducedMotion: "no-preference",
+  });
+  observe(page);
+  await check("phone height changes inside the tunnel", async () => {
+    await open(page, "/ja");
+    await page.waitForSelector(".story[data-depth]");
+    await page.waitForFunction(() => document.querySelector("video").currentTime > .08);
+    const samples = [];
+    for (const height of [844, 809, 775, 730, 770, 806, 844]) {
+      await page.setViewportSize({ width: 390, height });
+      await page.locator("#work").evaluate(el => scrollTo({
+        top: scrollY + el.getBoundingClientRect().top - innerHeight * .46,
+        behavior: "instant",
+      }));
+      await page.waitForFunction(h => {
+        const gate = document.querySelector(".passage");
+        return innerHeight === h && !gate.hidden && gate.dataset.scene === "0" &&
+          Math.abs(parseFloat(gate.style.getPropertyValue("--y")) - h / 2) < 8 &&
+          document.elementFromPoint(195, h / 2)?.closest(".chapter")?.id === "work";
+      }, height);
+      samples.push(await page.locator(".passage canvas").evaluate(c => [
+        innerHeight, c.width, c.height, c.parentElement.dataset.optics, c.clientHeight,
+        document.documentElement.scrollWidth,
+      ]));
+    }
+    console.log("PHONE_RESIZE", JSON.stringify(samples));
+    assert.ok(samples.every(([h, w, b, mode, client, width]) =>
+      width === 390 && mode === samples[0][3] &&
+      (mode === "light" || (client === h && w === samples[0][1] && b === samples[0][2]))));
+  });
+  await page.close();
+}
+
 // The scripted station checks verify geometry. Drive the browser's physical
 // input path as well, reversing without lifting the finger in the first ring.
 async function manualScroll(width, height) {
@@ -1770,6 +1808,7 @@ try {
   for (const lang of ["ja", "en"]) for (const mobile of [false, true]) await journeys(lang, mobile);
   for (const mobile of [false, true]) await checkFilm(mobile);
   await resilience();
+  await phoneHeightChanges();
   for (const [w, h] of widths) {
     for (const lang of ["ja", "en"]) await storyTurns(w, h, lang);
   }

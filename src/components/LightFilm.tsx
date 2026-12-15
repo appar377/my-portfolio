@@ -129,9 +129,10 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
         // Once inside the throat the shader supplies the remaining depth.
         // Avoid magnifying a masked video into a several-screen texture.
         surge = 1.002 + (port ? .9 : .77) * aim + 1.1 * ease(revealed / .39);
-        // Leave the film axis-aligned for most of the approach. Start
-        // banking only as the glass starts to fill the view.
-        bank = (port ? 1.7 : 3.5) * ease((aim - .88) / .12) - 10 * ease(revealed / .45);
+        // Let the optical wall take over the roll. Keep the video aligned
+        // until it is almost covered so that the compositor can scale it
+        // without rotating an entire movie on every scroll frame.
+        bank = -6 * ease((revealed - .23) / .17);
         orbitWeight = 1 - ease((aim - 0.08) / 0.9);
         depthTravel = ease(aim);
         depart = ease((aim + revealed * 4 - 0.68) / 0.86);

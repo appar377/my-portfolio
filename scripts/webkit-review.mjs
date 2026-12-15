@@ -33,11 +33,16 @@ async function still(page, tag) {
       y: scrollY,
       layer: document.elementFromPoint(innerWidth * .65, innerHeight * .78)?.closest(".chapter")?.id || "",
       video: getComputedStyle(document.querySelector(".cinema")).opacity,
+      ink: getComputedStyle(document.querySelector(".site-header")).color,
+      background: getComputedStyle(document.querySelector(".site-header")).backgroundColor,
       tracks: Array.from(document.querySelectorAll(".chapter-track")).map(el => getComputedStyle(el).opacity),
     }));
     const darkZone = +(dark/count).toFixed(3);
     const lightZone = +(glints/count).toFixed(3);
     console.log("WEBKIT_SILK", tag, JSON.stringify({ ...cover, darkZone, lightZone }));
+    if (cover.ink !== "rgb(255, 255, 255)" || cover.background !== "rgba(0, 0, 0, 0)") {
+      report.errors.push([tag, "Header ink or background in transition"]);
+    }
     if (cover.layer || cover.y !== 0 || cover.video !== "1" ||
         !(darkZone > .42 && lightZone > .018)) report.errors.push([tag, "Film obscured"]);
   }
@@ -156,7 +161,8 @@ async function test(width, height, lang) {
       }
     }
     await page.evaluate(() => scrollTo({ top: 0, behavior: "instant" }));
-    await page.waitForFunction(() => document.querySelector(".passage").hidden && scrollY === 0);
+    await page.waitForFunction(() => document.querySelector(".passage").hidden && scrollY === 0 &&
+      !document.querySelector(".site-header").matches(".scrolled, .light-header"));
     await page.waitForFunction(() => !document.querySelector("video").paused ||
       document.querySelector(".prologue").dataset.fallback === "true");
     await still(page, tag + "-return");

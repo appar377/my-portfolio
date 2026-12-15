@@ -1,7 +1,7 @@
 // Record real Chrome frames on localhost. No cookies, remote pages or inputs.
 import { strict as assert } from "node:assert";
 import { createRequire } from "node:module";
-import { mkdir, writeFile } from "node:fs/promises";
+import { link, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 
@@ -96,24 +96,35 @@ async function capture(width, height) {
   await page.close();
   assert.ok(frames.length > 130);
   assert.ok(Math.abs(windows.at - windows.ys[3]) < 2);
-  const file = join(dir, "frames.txt");
-  const list = frames.map(([name, time], i) => {
-    const delta = i === frames.length - 1 ? 0.7 : frames[i + 1][1] - time;
-    return "file '" + name + "'\nduration " + Math.max(0.001, delta).toFixed(5);
-  }).join("\n");
-  await writeFile(file, list + "\nfile '" + frames.at(-1)[0] + "'\n");
+  // Map browser timestamps to a 60 Hz timebase. A JPEG concat list
+  // otherwise rounds the duration of every frame to 1/25 second before
+  // the fps filter runs. Hold the last real frame across any missed paint.
+  const fps = 60;
+  const start = frames[0][1];
+  const count = Math.ceil((frames.at(-1)[1] - start + .7) * fps);
+  assert.ok(count >= 36 * fps && count <= 55 * fps);
+  let at = 0;
+  for (let n = 0; n < count; n++) {
+    const time = start + n / fps;
+    while (at + 1 < frames.length && frames[at + 1][1] <= time) at++;
+    await link(join(dir, frames[at][0]), join(dir, "view-" + n + ".jpg"));
+  }
   const out = "walkthrough/" + (phone ? "mobile" : "desktop") + ".mp4";
   execFileSync("ffmpeg", [
-    "-v", "error", "-f", "concat", "-safe", "1", "-i", file, "-an", "-vf", "fps=30",
+    "-v", "error", "-framerate", String(fps), "-i", join(dir, "view-%d.jpg"),
+    "-frames:v", String(count), "-an",
     "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "17", "-preset", "veryfast",
     "-movflags", "+faststart", "-y", out,
   ]);
   const info = JSON.parse(execFileSync("ffprobe", [
-    "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height,duration",
+    "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height,duration,nb_frames,avg_frame_rate",
     "-of", "json", out,
   ], { encoding: "utf8" })).streams[0];
   assert.equal(info.width, width);
   assert.equal(info.height, height);
+  assert.equal(info.avg_frame_rate, fps + "/1");
+  assert.equal(Number(info.nb_frames), count);
+  console.log("CADENCE", width, info.avg_frame_rate, count, frames.length);
   assert.ok(Number(info.duration) >= 36 && Number(info.duration) <= 55);
   console.log("RECORD", out, frames.length, info.width, info.height, info.duration);
   return { out, uniqueFrames: frames.length, info, windows };

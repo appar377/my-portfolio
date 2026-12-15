@@ -256,9 +256,15 @@ async function exercise(browser, lang, width, height) {
     console.log("PASSAGES", name, tracks.join(" "));
     await page.evaluate(() => scrollTo({ top: 0, behavior: "instant" }));
     await page.waitForFunction(() =>
-      document.querySelector(".passage").hidden && !document.querySelector("video").paused);
+      document.querySelector(".passage").hidden && !document.querySelector("video").paused &&
+      scrollY === 0 && !document.querySelector(".site-header").matches(".scrolled, .light-header"));
     assert.ok(await page.evaluate(() =>
       !document.elementFromPoint(innerWidth*.65,innerHeight*.78)?.closest(".chapter")));
+    const header = await page.locator(".site-header").evaluate(el => {
+      const style = getComputedStyle(el);
+      return [style.color, style.backgroundColor];
+    });
+    assert.deepEqual(header, ["rgb(255, 255, 255)", "rgba(0, 0, 0, 0)"]);
     await capture(page, name + "-return");
     if (onPhone) await page.locator(".menu-toggle").tap();
     const nav = onPhone ? ".mobile-nav" : ".desktop-nav";
