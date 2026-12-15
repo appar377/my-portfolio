@@ -155,7 +155,7 @@ export const appProjects: AppProject[] = [
 
 export const studioProducts = appProjects.filter((item) => item.id !== "abocado-portfolio");
 
-export function productNotice(product: AppProject, locale: Locale) {
+export function productNotice(product: AppProject, locale: `${Locale}`) {
   if (product.id === "mame-no-komichi") {
     return locale === "ja" ? "体験版を公開中・販売準備中" : "Demo online · sales not open";
   }

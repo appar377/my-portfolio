@@ -77,7 +77,7 @@ export function ContactCallout({ locale }: { locale: Locale }) {
       <div className="page-width enquiry-layout">
         <div>
           <h2>{locale === "ja" ? "どの作業を変えたいですか？" : "What would you like to change?"}</h2>
-          <p>{locale === "ja" ? "今の手順と、困っていること。まずはこの二つから、相談用のメモを作れます。" : "Start a project brief with two things. How does the task work today, and where do you get stuck?"}</p>
+          <p>{locale === "ja" ? "今の手順と困っていることから、相談用のメモを作れます。" : "Start your brief with the current workflow and the part that gets in your way."}</p>
         </div>
         <div>
           <Link className="button" href={`/${locale}/contact`}>{copy.contact}<MoveRight aria-hidden="true" /></Link>

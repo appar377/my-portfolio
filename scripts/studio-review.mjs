@@ -1,30 +1,464 @@
+import { strict as assert } from "node:assert";
 import { createRequire } from "node:module";
-import { mkdir } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+
 const fromTools = createRequire(join(process.env.RUNNER_TEMP, "review/package.json"));
 const { chromium } = fromTools("playwright-core");
-await mkdir("review", { recursive: true });
+const axe = fromTools.resolve("axe-core/axe.min.js");
+const base = "http://localhost:3077";
+const work = ["business-web-mobile","workflow-automation","investment-information","recruitment-matching","messaging-automation","web-card-game"];
+const products = ["mame-no-komichi", "yusuke-kitchen", "experience-journal", "abocado-portfolio"];
+const suffixes = ["", "/services", "/creations", "/about", "/blog", "/contact", "/apps",
+  ...work.map(id => "/creations/" + id), ...products.map(id => "/apps/" + id)];
+const routes = ["ja", "en"].flatMap(language => suffixes.map(suffix => "/" + language + suffix));
+const widths = [[1440, 960], [390, 844], [375, 812], [768, 1024]];
+const results = {
+  sha: process.env.GITHUB_SHA, browser: "", layouts: [], boundaries: [], toggles: [], operations: [],
+  accessibility: [], external: [], errors: [], network: [], violations: [], failures: [], screenshots: [],
+};
 const browser = await chromium.launch({ channel: "chrome", headless: true });
-try {
-  const page = await browser.newPage({locale: "ja-JP", baseURL:"http://localhost:3077"});
-  page.on("pageerror", (error) => console.error("Browser error", error.message));
-  for (const [width, height] of [[1440,960],[390,844]]) {
-    await page.setViewportSize({width, height});
-    for (const lang of ["ja", "en"]) {
-      await page.goto("/" + lang, { waitUntil: "networkidle" });
-      await page.evaluate(async () => {
-        await document.fonts.ready;
-        await Promise.all([...document.images].map(img => { img.loading = "eager"; return img.decode(); }));
+results.browser = browser.version();
+await mkdir("review", { recursive: true });
+
+function observe(page) {
+  page.setDefaultTimeout(7000);
+  page.on("pageerror", error => results.errors.push([new URL(page.url()).pathname, error.message.slice(0,140)]));
+  page.on("console", msg => {
+    if (msg.type() === "error") results.errors.push([page.url().split("?")[0], msg.text().slice(0,140)]);
+  });
+  page.on("request", request => {
+    if (request.method() !== "GET" && request.method() !== "HEAD") {
+      results.network.push([request.method(), new URL(request.url()).pathname]);
+    }
+  });
+  page.on("response", response => {
+    if (response.status() >= 400 && response.url().startsWith(base)) {
+      results.network.push([response.status(), new URL(response.url()).pathname]);
+    }
+  });
+}
+
+async function check(name, fn) {
+  try {
+    await fn();
+    results.operations.push(name);
+  } catch (error) {
+    console.log("CHECK FAILED", name, error.message.slice(0,340));
+    results.failures.push({name, reason: error.message.slice(0,340)});
+  }
+}
+
+async function ready(page) {
+  await page.locator("main h1").first().waitFor();
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await Promise.all([...document.images].map(img => {
+      img.loading = "eager";
+      return img.decode();
+    }));
+  });
+}
+
+async function open(page, path) {
+  const response = await page.goto(base + path, { waitUntil: "load", timeout: 15000 });
+  assert.equal(response.status(), 200, path);
+  await ready(page);
+  assert.equal(new URL(page.url()).pathname, path);
+}
+
+async function shot(page, name, fullPage = false, stream = false) {
+  const bytes = await page.screenshot({ type: "jpeg", quality: 85, fullPage, path: "review/" + name });
+  results.screenshots.push(name);
+  if (stream) emit(name, bytes);
+}
+
+function emit(name, bytes) {
+  const data = bytes.toString("base64");
+  for (let offset = 0; offset < data.length; offset += 6400) {
+    console.log("STUDIO_REVIEW", name, offset, data.slice(offset, offset + 6400));
+  }
+}
+
+async function verifyLayout(page, path, width, bucket) {
+  const measurement = await page.evaluate(() => {
+    const root = document.documentElement;
+    const headings = [...document.querySelectorAll("main h1")];
+    const links = [...document.links];
+    const clipped = [...document.querySelectorAll("h1,h2,h3,p,li,button,.text-link,.desktop-nav,.header-inner, .footer-links")].filter(el => {
+      const box = el.getBoundingClientRect();
+      return box.width > 0 && (box.left < -1 || box.right > innerWidth + 1 || (el.clientWidth && el.scrollWidth > el.clientWidth + 2));
+    }).map(el => [el.localName, el.className, el.textContent.slice(0,40)]);
+    const hero = document.querySelector(".hero h1");
+    const headLines = hero ? Math.round(hero.getBoundingClientRect().height / parseFloat(getComputedStyle(hero).lineHeight)) : null;
+    const bad = links.filter(link => link.protocol.startsWith("http") && link.origin !== location.origin &&
+      (link.protocol !== "https:" || link.target !== "_blank" || !link.rel.includes("noopener") || !link.rel.includes("noreferrer")));
+    return {
+      path: location.pathname, lang: root.lang, title: document.title, width: innerWidth, delta: root.scrollWidth - root.clientWidth,
+      h1: headings.length, headLines, clipped, broken: [...document.images].filter(img => !img.complete || img.naturalWidth === 0).length,
+      images: document.images.length, badLinks: bad.length, forms: document.forms.length,
+      links: [...new Set(links.filter(link => link.origin === location.origin).map(link => link.pathname))],
+      unsafe: /([\w.+-]+@[\w-]+\.[a-z]+|\d+[%％]|[0-9]{2,4}-[0-9]{2,4}-[0-9]{4}|株式会社|合同会社|guaranteed results|access_token|開発者用デバッグ)/i.test(document.body.innerText),
+    };
+  });
+  bucket.push(measurement);
+  assert.equal(measurement.width, width);
+  assert.equal(measurement.path, path);
+  assert.equal(measurement.lang, path.slice(1, 3));
+  assert.equal(measurement.delta, 0);
+  assert.equal(measurement.h1, 1);
+  assert.equal(measurement.broken + measurement.forms + measurement.badLinks, 0);
+  assert.equal(measurement.unsafe, false);
+  assert.deepEqual(measurement.clipped, []);
+  assert.ok(measurement.links.every(link => routes.includes(link)), measurement.links.join(","));
+  if (measurement.headLines) assert.equal(measurement.headLines, 2);
+}
+
+async function audit(page, path, width) {
+  await page.addScriptTag({path: axe});
+  const run = await page.evaluate(async () => {
+    const report = await window.axe.run(document, {
+      runOnly: {type: "tag", values: ["wcag2a","wcag2aa","wcag21a","wcag21aa"]},
+    });
+    return {
+      rules: report.passes.length,
+      contrast: report.passes.find(r => r.id === "color-contrast")?.nodes.length || 0,
+      incomplete: report.incomplete.map(r => [r.id, r.nodes.map(n => n.target.join(" ")).slice(0,15)]),
+      violations: report.violations.map(r => ({
+        id:r.id, nodes:r.nodes.map(n => [n.target.join(" "),n.failureSummary?.slice(0,210)]).slice(0,10),
+      })),
+    };
+  });
+  results.accessibility.push({path, width, ...run});
+  if (run.violations.length) results.violations.push({path,width,violations:run.violations});
+}
+
+async function navigate(page, locator, next, touch = false) {
+  await (touch ? locator.tap() : locator.click());
+  await page.waitForURL(base + next, { waitUntil: "domcontentloaded" });
+  await ready(page);
+}
+
+async function compare(width) {
+  const page = await browser.newPage({viewport:{width:2*width+24, height:width===1440 ? 1018 : 902}});
+  try {
+    const before = (await readFile("review/before-" + width + ".jpg")).toString("base64");
+    const after = (await readFile("review/ja-top-" + width + ".jpg")).toString("base64");
+    await page.setContent(`<!doctype html><html lang="ja"><meta charset="utf-8"><style>
+      body{margin:0;display:flex;gap:24px;background:#f4f4ef;color:#08202b;font:600 17px/58px "Noto Sans CJK JP",sans-serif}
+      section{width:${width}px}img{display:block;width:100%;height:auto}span{padding-left:18px}
+      </style><section><span>現在の本番</span><img src="data:image/jpeg;base64,${before}"></section>
+      <section><span>Abocado スタジオ案</span><img src="data:image/jpeg;base64,${after}"></section></html>`);
+    await page.evaluate(() => Promise.all([...document.images].map(img => img.decode())));
+    await shot(page, "comparison-" + width + ".jpg", true, width===390);
+  } finally {
+    await page.close();
+  }
+}
+async function layoutPass(width, height) {
+  const context = await browser.newContext({
+    baseURL: base, locale: "ja-JP", viewport: { width, height }, hasTouch: width <= 768, isMobile: width <= 768,
+    deviceScaleFactor: 1,
+  });
+  const page = await context.newPage();
+  observe(page);
+  try {
+    for (const path of routes) {
+      await check("layout " + width + path, async () => {
+        await open(page, path);
+        await verifyLayout(page, path, width, results.layouts);
+        if ([390,1440].includes(width)) {
+          if (["/ja","/en"].includes(path)) {
+            const tag = path.slice(1);
+            await page.waitForTimeout(380);
+            await shot(page, tag + "-top-" + width + ".jpg", false, true);
+            await shot(page, tag + "-full-" + width + ".jpg", true);
+            if (tag==="ja") await compare(width);
+          }
+          if (["/ja/creations","/ja/creations/business-web-mobile","/ja/contact","/ja/apps","/ja/services","/ja/about","/ja/apps/yusuke-kitchen","/en/contact","/en/apps/experience-journal"].includes(path)) {
+            const name = path.slice(1).replaceAll("/", "-") + "-" + width + ".jpg";
+            await shot(page, name, true, width === 390 && ["/ja/contact","/ja/creations/business-web-mobile"].includes(path));
+          }
+          await audit(page, path, width);
+          const next = (path.startsWith("/ja") ? "/en" : "/ja") + path.slice(3);
+          await navigate(page, page.locator(".site-header .language-switch a:not([aria-current])"), next, width===390);
+          assert.equal(await page.locator("html").getAttribute("lang"), next.slice(1,3));
+          results.toggles.push({width, path, next});
+        }
       });
-      const file = lang + "-home-" + width + ".jpg";
-      const bytes = await page.screenshot({ type: "jpeg", quality: 83, path: "review/" + file, fullPage: true });
-      console.log("Review", file, await page.title(), await page.locator("h1").innerText());
-      const data = bytes.toString("base64");
-      for (let offset = 0; offset < data.length; offset += 6400) {
-        console.log("STUDIO_REVIEW", file, offset, data.slice(offset, offset + 6400));
+    }
+    console.log("Layouts complete", width, results.layouts.length, "issues", results.failures.length);
+  } finally {
+    await context.close();
+  }
+}
+
+async function operations(lang, mobile) {
+  const width = mobile ? 390 : 1440;
+  const context = await browser.newContext({
+    baseURL:base, viewport:{width, height:mobile ? 844 : 960}, isMobile:mobile, hasTouch:mobile,
+    locale: lang==="ja" ? "ja-JP" : "en-US", permissions:["clipboard-read","clipboard-write"],
+  });
+  const page = await context.newPage();
+  observe(page);
+  const home = "/" + lang;
+  const name = (s) => lang + "-" + width + " " + s;
+  const go = (selector, suffix) => navigate(page, page.locator(selector), home + suffix, mobile);
+  const press = async (item) => mobile ? item.tap() : item.click();
+  const now = () => new URL(page.url()).pathname;
+  try {
+    await check(name("skip link"), async () => {
+      await open(page,home);
+      await page.keyboard.press("Tab");
+      assert.equal(await page.evaluate(() => document.activeElement.className), "skip-link");
+      await page.keyboard.press("Enter");
+      await page.waitForFunction(() => document.activeElement.id === "main-content");
+    });
+    await check(name("motion, layers and pause"), async () => {
+      await open(page,home);
+      const state = () => page.evaluate(() => [
+        document.querySelector("[data-slab]").getAttribute("transform"),
+        document.querySelector("[data-seed]").getAttribute("transform"),
+        document.querySelector("[data-strand]").getAttribute("d"),
+      ]);
+      const initial = await state();
+      await page.waitForTimeout(350);
+      const playing = await state();
+      assert.ok(initial.every((value, i) => value !== playing[i]), "animation should move on screen");
+      await press(page.locator(".layers-toggle"));
+      await page.locator(".layers-toggle[aria-pressed=true]").waitFor();
+      await page.waitForTimeout(700);
+      assert.ok(Math.hypot(...(await state())[0].slice(7,-1).split(" ").map(Number).slice(4)) > 40);
+      if (lang==="ja") await shot(page,"layers-" + width + ".jpg",false,true);
+      await press(page.locator(".motion-toggle"));
+      await page.waitForSelector("html[data-motion-paused]");
+      const stopped = await state();
+      await page.waitForTimeout(400);
+      assert.deepEqual(await state(),stopped);
+      assert.ok(await page.locator(".layers-toggle").isDisabled());
+      await press(page.locator(".motion-toggle"));
+      await page.waitForTimeout(350);
+      assert.notDeepEqual(await state(),stopped);
+      await press(page.locator(".layers-toggle"));
+      await page.locator(".layers-toggle[aria-pressed=false]").waitFor();
+      await page.emulateMedia({reducedMotion:"reduce"});
+      await page.locator(".motion-toggle").waitFor({state:"detached"});
+      const reduced = await state();
+      await page.waitForTimeout(300);
+      assert.deepEqual(await state(), reduced);
+      await page.emulateMedia({reducedMotion:"no-preference"});
+      await page.locator(".motion-toggle").waitFor();
+    });
+    await check(name("work anchor, parallax and pointer"), async () => {
+      await open(page,home);
+      await go(".hero a[href='#work']", "#work");
+      await page.waitForFunction(() => Math.abs(document.querySelector("#work").getBoundingClientRect().top)<80);
+      const first = page.locator(".work-card-link").first();
+      const image = first.locator("[data-parallax]");
+      const offset = () => image.evaluate(el => el.style.getPropertyValue("--shift"));
+      const before = await offset();
+      await page.evaluate(() => window.scrollBy(0,100));
+      await page.waitForTimeout(140);
+      assert.notEqual(await offset(), before);
+      if (!mobile) {
+        await first.hover();
+        await page.locator(".case-cursor").waitFor();
+        assert.equal(await first.evaluate(el => getComputedStyle(el).cursor), "none");
+        await page.mouse.move(3,8);
+        assert.ok(await page.locator(".case-cursor").isHidden());
+      } else {
+        assert.ok(await page.locator(".case-cursor").isHidden());
       }
+      await navigate(page, first, home + "/creations/" + work[0], mobile);
+      await press(page.locator("main summary"));
+      assert.ok(await page.locator("details[open]").isVisible());
+      await go(".next-case", "/creations/" + work[1]);
+      await page.goBack();
+      await page.waitForURL(base+home+"/creations/"+work[0]);
+      await page.goForward();
+      await page.waitForURL(base+home+"/creations/"+work[1]);
+      await go(".back","/creations");
+    });
+    await check(name("filters and reset"), async () => {
+      await open(page,home+"/creations");
+      assert.equal(await page.locator(".work-card").count(),6);
+      for (const [index,count] of [[1,2],[2,2],[3,1],[4,1],[0,6]]) {
+        const button = page.locator(".filters button").nth(index);
+        await press(button);
+        await page.locator(".filters button").nth(index).evaluate(el => el.blur());
+        await page.waitForFunction(n => document.querySelectorAll(".work-card").length===n,count);
+        assert.equal(await button.getAttribute("aria-pressed"),"true");
+        assert.equal(await page.locator(".filters button[aria-pressed=true]").count(),1);
+        assert.match(await page.locator(".result-count").innerText(),new RegExp(String(count)));
+      }
+      await page.locator(".filters button").nth(4).focus();
+      await page.keyboard.press("Space");
+      await page.waitForSelector('.filters button:nth-child(5)[aria-pressed="true"]');
+      assert.equal(await page.locator(".work-card").count(),1);
+    });
+    for (const key of ["web","mobile","automation"]) {
+      await check(name("service " + key), async () => {
+        await open(page,home);
+        const hash = "#service-" + key;
+        await go('.capabilities a[href$="' + hash + '"]',"/services"+hash);
+        await page.waitForFunction(id => {
+          const rect = document.querySelector(id).getBoundingClientRect();
+          return rect.top >= -1 && rect.top < innerHeight;
+        }, hash);
+        await go(hash + " a","/creations/" + (key === "automation" ? work[1] : work[0]));
+      });
+    }
+    await check(name("CTA, copy and download"), async () => {
+      await open(page,home);
+      await go(".hero .button","/contact");
+      assert.equal(await page.locator("form,input,textarea").count(),0);
+      assert.match(await page.locator(".pending").innerText(),/受付準備中|not open yet/);
+      await press(page.locator(".enquiry-memo button"));
+      await page.waitForFunction(() => document.querySelector(".copy-feedback").innerText.trim().length>0);
+      const text = await page.evaluate(() => navigator.clipboard.readText());
+      assert.match(text,/今の作業|Current task/);
+      const hit = page.waitForEvent("download");
+      await press(page.locator(".enquiry-memo a[download]"));
+      const file = await hit;
+      assert.equal(file.suggestedFilename(), "abocado-"+lang+".txt");
+      assert.equal(await readFile(await file.path(),"utf8"), text);
+      await go(".enquiry-page > .text-link","/services");
+      await go(".enquiry-band .button","/contact");
+    });
+    for (const section of ["services","creations","apps","about","contact"]) {
+      await check(name("navigation " + section), async () => {
+        await open(page,home);
+        if (mobile) {
+          await press(page.locator(".menu-toggle"));
+          await page.locator(".mobile-nav").waitFor();
+        }
+        const container = mobile ? ".mobile-nav" : ".desktop-nav";
+        await go(container + ' a[href$="/' + section + '"]',"/"+section);
+        assert.ok(await page.locator(".mobile-nav").isHidden());
+        assert.equal(await page.locator("main").evaluate(el => el.inert), false);
+        await go(".wordmark","");
+        assert.equal(now(),home);
+      });
+    }
+    await check(name("profile and articles"), async () => {
+      await open(page,home+"/about");
+      await press(page.locator("summary"));
+      assert.equal(await page.locator(".career-list li").count(),15);
+      await go(".owner > .text-link","/blog");
+      assert.equal(await page.locator("main a[target='_blank']").count(),2);
+    });
+    if (mobile) {
+      await check(name("menu keyboard, resize and history"), async () => {
+        await open(page,home);
+        const toggle = page.locator(".menu-toggle");
+        await toggle.focus();
+        await page.keyboard.press("Enter");
+        await page.waitForSelector("main[inert]",{state:"attached"});
+        await page.keyboard.press("Tab");
+        await page.waitForFunction(() => document.activeElement === document.querySelector(".mobile-destinations a"));
+        await shot(page, lang+"-menu-390.jpg",false,lang==="ja");
+        await page.locator(".mobile-destinations a").last().focus();
+        await page.keyboard.press("Tab");
+        assert.ok(await page.locator(".wordmark").evaluate(el => el===document.activeElement));
+        await page.keyboard.press("Shift+Tab");
+        assert.ok(await page.locator(".mobile-destinations a").last().evaluate(el => el===document.activeElement));
+        await page.keyboard.press("Escape");
+        assert.ok(await toggle.evaluate(el => el===document.activeElement));
+        await toggle.tap();
+        await page.waitForSelector("main[inert]",{state:"attached"});
+        await page.setViewportSize({width:1024,height:768});
+        await page.waitForSelector("main:not([inert])",{state:"attached"});
+        await page.setViewportSize({width:390,height:844});
+        await toggle.tap();
+        await go('.mobile-nav a[href$="/about"]',"/about");
+        await page.goBack();
+        await page.waitForURL(base+home);
+        assert.equal(await toggle.getAttribute("aria-expanded"),"false");
+        await page.goForward();
+        await page.waitForURL(base+home+"/about");
+        assert.equal(await toggle.getAttribute("aria-expanded"),"false");
+      });
+    }
+    for (const id of products.slice(0,3)) {
+      await check(name("product " + id), async () => {
+        await open(page,home);
+        await go('.product-link[href$="/' + id + '"]',"/apps/"+id);
+        const external = page.locator("main a[target=_blank]");
+        assert.equal(await external.count(),id==="experience-journal"?0:1);
+        if(id==="experience-journal") assert.match(await page.locator(".field").innerText(),/開発中|In development/);
+        await go(".back","/apps");
+      });
+    }
+  } finally {
+    await context.close();
+  }
+}
+
+async function externalReview() {
+  const page = await browser.newPage({baseURL:base,viewport:{width:1440,height:960}});
+  page.setDefaultTimeout(12000);
+  const destinations = [
+    ["/ja/apps/mame-no-komichi","https://mame-no-komichi.vercel.app/","豆の小径"],
+    ["/ja/apps/yusuke-kitchen","https://yusukekitchen.com/","ユースケの台所"],
+    ["/ja/blog","https://appar377.github.io/tech-note/","tech"],
+    ["/ja/blog","https://github.com/appar377/tech-note","tech-note"],
+    ["/ja","https://github.com/appar377/my-portfolio","my-portfolio"],
+  ];
+  for (const [path, target, title] of destinations) {
+    await check("external " + target, async () => {
+      await open(page,path);
+      const link = page.locator('a[href="' + target + '"]').first();
+      assert.equal(await link.getAttribute("target"),"_blank");
+      const pending = page.waitForEvent("popup");
+      await link.click();
+      const tab = await pending;
+      try {
+        await tab.waitForLoadState("domcontentloaded",{timeout:18000});
+        const text = await tab.title();
+        const url = new URL(tab.url());
+        results.external.push({target, title:text, url:url.origin+url.pathname});
+        assert.equal(url.host,new URL(target).host);
+        assert.ok(text.toLowerCase().includes(title), text);
+      } finally { await tab.close(); }
+    });
+  }
+  await page.close();
+}
+
+try {
+  for (const [w,h] of widths) await layoutPass(w,h);
+  const page = await browser.newPage({baseURL:base,reducedMotion:"reduce"});
+  observe(page);
+  for (const w of [320,360,640,641,760,761,960,961,1024,1920]) {
+    await page.setViewportSize({width:w,height:900});
+    for (const path of ["/ja","/en","/ja/creations","/en/creations","/ja/contact","/en/contact"]) {
+      await check("boundary " + w + path, async () => {
+        await open(page,path);
+        await verifyLayout(page,path,w,results.boundaries);
+        assert.equal(await page.locator(".motion-toggle:visible").count(),0);
+      });
     }
   }
+  await page.close();
+  for (const lang of ["ja","en"]) {
+    for (const mobile of [false,true]) await operations(lang,mobile);
+  }
+  await externalReview();
 } finally {
   await browser.close();
+  await writeFile("review/results.json",JSON.stringify(results,null,2));
+  const {layouts,boundaries,toggles,accessibility,operations,violations,errors,failures,external,network} = results;
+  const summary = {
+    sha:results.sha,browser:results.browser,layouts:layouts.length,boundaries:boundaries.length,
+    toggles:toggles.length,audits:accessibility.length,contrast:accessibility.reduce((sum,t) => sum + t.contrast, 0),
+    incomplete:[...new Set(accessibility.flatMap(t => t.incomplete.map(r => r[0])))],
+    operations:operations.filter(t=>!t.startsWith("layout")&&!t.startsWith("boundary")).length,
+    screenshots:results.screenshots.length,errors:errors.length,failures:failures.length,violations:violations.length,network:network.length,external,
+  };
+  console.log("STUDIO_REPORT", JSON.stringify(summary));
+  console.log("STUDIO_ISSUES",JSON.stringify({errors:errors.slice(0,5),failures:failures.slice(0,12),violations:violations.slice(0,3),network:network.slice(0,8)}));
+  console.log("STUDIO_CONTRAST",JSON.stringify(accessibility.filter(r=>r.incomplete.length).slice(0,2)));
+  console.log("STUDIO_LAYOUT",JSON.stringify([...layouts,...boundaries].filter(l=>l.clipped.length||l.delta||l.headLines>2).slice(0,4)));
+  if (failures.length || violations.length || errors.length || network.length ||
+    layouts.length !== 136 || toggles.length !== 68 || accessibility.length !== 68 || boundaries.length !== 60) process.exitCode = 1;
 }

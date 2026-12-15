@@ -1,13 +1,26 @@
 "use client";
 
-import { Pause, Play } from "lucide-react";
+import { Layers, Pause, Play } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Locale } from "@/i18n/routing";
 
+const strandCount = 16;
 const slabCount = 19;
 const slabs = Array.from({ length: slabCount }, (_, i) => i);
 const initialYaw = -0.62;
 const initialPitch = -0.28;
+
+function strandPath(index: number, time: number) {
+  const y = index * 5.6;
+  const wave = Math.sin(time * 0.57 + index * 0.075);
+  const lift = 54 * wave;
+  const far = Math.sin(time * 0.38 - index * 0.11) * 48;
+  return `M-100 ${465 + y + far} C165 ${475 + y + far} 365 ${605 - y + lift} 615 ${437 + y * 0.35}
+    S895 ${162 + y * 2.1 + lift} 1080 ${276 + y + far}
+    S1390 ${435 - y * 2 + lift} 1610 ${68 + y * 2.5 + far}`;
+}
+
+const strands = Array.from({ length: strandCount }, (_, i) => i);
 
 // Orthographic projection of parallel cross-sections through the studio mark.
 // Each slice is rotated about the same axis, so the edges line up as the view changes.
@@ -31,6 +44,9 @@ function depthOf(index: number, separation: number) {
 export default function StudioSculpture({ locale }: { locale: Locale }) {
   const scene = useRef<HTMLDivElement>(null);
   const [paused, setPaused] = useState(false);
+  const [spread, setSpread] = useState(false);
+  const targetGap = useRef(0);
+  const currentGap = useRef(0);
   const [reduced, setReduced] = useState(false);
   const ja = locale === "ja";
 
@@ -49,6 +65,10 @@ export default function StudioSculpture({ locale }: { locale: Locale }) {
     return () => document.documentElement.removeAttribute("data-motion-paused");
   }, [paused]);
 
+  useEffect(() => {
+    targetGap.current = spread ? 1 : 0;
+  }, [spread]);
+
   const clock = useRef(0);
   useEffect(() => {
     const root = scene.current;
@@ -57,6 +77,7 @@ export default function StudioSculpture({ locale }: { locale: Locale }) {
     const seed = root.querySelector<SVGGElement>("[data-seed]");
     const light = root.querySelector<SVGLinearGradientElement>("#glass-glint");
     const hero: HTMLElement = root.closest<HTMLElement>("section") ?? root;
+    const lines = root.querySelectorAll<SVGPathElement>("[data-strand]");
     let frame = 0, previous = 0, targetX = 0, targetY = 0, x = 0, y = 0;
     let inView = false;
     const pointer = (event: PointerEvent) => {
@@ -78,14 +99,17 @@ export default function StudioSculpture({ locale }: { locale: Locale }) {
       x += (targetX - x) * follow;
       y += (targetY - y) * follow;
       const scroll = Math.min(1, window.scrollY / Math.max(window.innerHeight, 1));
-      const yaw = initialYaw + 0.29 * Math.sin(t * 0.53) + x * 0.42 + scroll * 0.36;
+      currentGap.current += (targetGap.current - currentGap.current) * follow;
+      const expand = currentGap.current;
+      const yaw = Math.min(-0.12, initialYaw + 0.29 * Math.sin(t * 0.53) + x * 0.42 + scroll * 0.32 - expand * 0.26);
       const pitch = initialPitch + 0.12 * Math.sin(t * 0.82) - y * 0.36;
       const roll = -0.08 + Math.sin(t * 0.45) * 0.08 + scroll * 0.16;
-      const gap = 9 + 2.1 * Math.sin(t * 0.72) + scroll * 4;
+      const gap = 9 + 2.1 * Math.sin(t * 0.72) + scroll * 4 + expand * 12;
       layers.forEach((layer, i) => {
         layer.setAttribute("transform", project(depthOf(i, gap), yaw, pitch, roll));
       });
-      seed?.setAttribute("transform", `translate(${-25 + x * 52 + Math.sin(t * 0.7) * 15} ${98 + Math.sin(t * 1.07) * 12 - y * 22})`);
+      lines.forEach((line, i) => line.setAttribute("d", strandPath(i, t + scroll * 1.3)));
+      seed?.setAttribute("transform", `translate(${-25 + x * 52 + Math.sin(t * 0.7) * 15} ${108 + Math.sin(t * 1.07) * 13 - y * 22 + expand * 32})`);
       light?.setAttribute("gradientTransform", `translate(${0.36 * Math.sin(t * 0.71)} 0)`);
       root?.style.setProperty("--drift", (Math.sin(t * 0.83) * 7 + scroll * 36) + "px");
     }
@@ -117,6 +141,22 @@ export default function StudioSculpture({ locale }: { locale: Locale }) {
   const playLabel = ja ? "動きを再開する" : "Resume motion";
   return (
     <div className="sculpture" ref={scene}>
+      <svg className="wave-field" viewBox="0 0 1500 600" preserveAspectRatio="none" fill="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="current" x1="0" x2="1" y1="0" y2="0">
+            <stop stopColor="#61bfab" stopOpacity=".38" />
+            <stop offset=".22" stopColor="#61bfab" stopOpacity=".03" />
+            <stop offset=".42" stopColor="#61bfab" stopOpacity=".12" />
+            <stop offset=".57" stopColor="#91edd1" stopOpacity=".72" />
+            <stop offset=".73" stopColor="#71c2ae" stopOpacity=".16" />
+            <stop offset=".94" stopColor="#efc38c" stopOpacity=".68" />
+          </linearGradient>
+        </defs>
+        {strands.map((i) => (
+          <path data-strand="" key={i} d={strandPath(i, 0)} stroke="url(#current)" strokeWidth=".75"
+            vectorEffect="non-scaling-stroke" opacity={0.3 + Math.sin(i / strandCount * Math.PI) * 0.44} />
+        ))}
+      </svg>
       <svg className="sculpture-art" viewBox="0 0 650 550" aria-hidden="true" fill="none">
         <defs>
           <linearGradient id="glass-edge" x1=".1" y1="0" x2=".86" y2="1">
@@ -164,7 +204,7 @@ export default function StudioSculpture({ locale }: { locale: Locale }) {
                   strokeWidth={i === slabCount - 1 ? 0.25 : 0.125} />
               </g>
             ))}
-            <g data-seed="" transform="translate(-25 98)">
+            <g data-seed="" transform="translate(-25 108)">
               <circle r="100" fill="url(#halo)" />
               <circle r="42" fill="url(#amber)" />
               <ellipse cx="-13" cy="-22" rx="11" ry="4" transform="rotate(-24)" fill="#fff4ce" opacity=".6" />
@@ -173,10 +213,18 @@ export default function StudioSculpture({ locale }: { locale: Locale }) {
         </g>
       </svg>
       {!reduced && (
-        <button className="motion-toggle" type="button" onClick={() => setPaused((value) => !value)}
+        <div className="motion-controls">
+          <button className="layers-toggle" type="button" onClick={() => setSpread(!spread)}
+            disabled={paused} aria-pressed={spread}
+            title={ja ? "層を広げる" : "Expand layers"}
+            aria-label={ja ? "層を広げる" : "Expand layers"}>
+            <Layers aria-hidden="true" />
+          </button>
+          <button className="motion-toggle" type="button" onClick={() => setPaused((value) => !value)}
           aria-label={paused ? playLabel : pauseLabel} title={paused ? playLabel : pauseLabel}>
           {paused ? <Play aria-hidden="true" /> : <Pause aria-hidden="true" />}
-        </button>
+          </button>
+        </div>
       )}
     </div>
   );
