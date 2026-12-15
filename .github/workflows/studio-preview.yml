@@ -1,8 +1,8 @@
-name: Studio preview review
+name: Studio browser review
 
 on:
   push:
-    branches: [codex/abocado-studio-preview-1215]
+    branches: [codex/abocado-film-1215, main]
 
 permissions:
   contents: read
@@ -14,7 +14,7 @@ concurrency:
 jobs:
   browser:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -26,10 +26,13 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq fonts-noto-cjk
-          npm install --ignore-scripts --no-package-lock --prefix "$RUNNER_TEMP/review" playwright-core@1.56.1 axe-core@4.10.3
-      - name: Read current public reference
-        continue-on-error: true
-        run: node scripts/studio-reference.mjs
+          npm install --ignore-scripts --no-package-lock --prefix "$RUNNER_TEMP/review" playwright-core@1.56.1 axe-core@4.10.3 sharp@0.34.5
+      - name: Load pinned visual references
+        run: |
+          mkdir -p "$RUNNER_TEMP/proofs"
+          for name in night mobile artboard journey scroll; do
+            curl --retry 3 -fsSL "https://raw.githubusercontent.com/appar377/my-portfolio/a185145ea6c5618fd673bff44744fc93d8346294/optics/proofs/$name.png" -o "$RUNNER_TEMP/proofs/$name.png"
+          done
       - name: Run browser review against the built branch
         run: |
           npm ci
@@ -41,12 +44,12 @@ jobs:
             if curl -fsS http://localhost:3077/ja -o /dev/null; then break; fi
             sleep 1
           done
-          node scripts/studio-review.mjs
+          node scripts/glass-review.mjs
       - name: Store public-facing comparisons
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: studio-browser-review
+          name: studio-browser-review-${{ github.sha }}
           path: review/
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 30

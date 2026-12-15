@@ -1,0 +1,567 @@
+import {createHash} from "node:crypto";
+import { strict as assert } from "node:assert";
+import { createRequire } from "node:module";
+import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
+const fromTools = createRequire(join(process.env.RUNNER_TEMP, "review/package.json"));
+const { chromium } = fromTools("playwright-core");
+const axe = fromTools.resolve("axe-core/axe.min.js");
+const base = "http://localhost:3077";
+const work = ["business-web-mobile","workflow-automation","investment-information","recruitment-matching","messaging-automation","web-card-game"];
+const sharp = fromTools("sharp");
+const products = ["mame-no-komichi", "yusuke-kitchen", "experience-journal", "abocado-portfolio"];
+const suffixes = ["", "/services", "/creations", "/about", "/contact",
+  ...work.map(id => "/creations/" + id)];
+const routes = ["ja", "en"].flatMap(language => suffixes.map(suffix => "/" + language + suffix));
+const terms = /[無有]償|[無有]報酬|[無有]給|ボランティア|プロボノ|pro[\s-]*bono|\b(?:un)?paid\b|free of charge|uncompensated|豆の小径|雄介の台所|体験記録|自社プロダクト|技術記事|Orifolio|Yusuke.s Kitchen|Mame no Komichi|tech-note-opal|yusukekitchen|mame-no-komichi/i;
+const widths = [[1440, 900], [390, 844], [375, 812], [768, 1024]];
+const results = {
+  sha: process.env.GITHUB_SHA, browser: "", layouts: [], boundaries: [], toggles: [], operations: [],
+  accessibility: [], heroContrast: [], external: [], errors: [], network: [], violations: [], failures: [], screenshots: [],
+};
+const browser = await chromium.launch({ channel: "chrome", headless: true });
+results.browser = browser.version();
+await mkdir("review", { recursive: true });
+
+function observe(page) {
+  page.setDefaultTimeout(5000);
+  page.on("pageerror", error => results.errors.push([new URL(page.url()).pathname, error.message.slice(0,140)]));
+  page.on("console", msg => {
+    if (msg.type() === "error") results.errors.push([page.url().split("?")[0], msg.text().slice(0,140)]);
+  });
+  page.on("request", request => {
+    if (request.method() !== "GET" && request.method() !== "HEAD") {
+      results.network.push([request.method(), new URL(request.url()).pathname]);
+    }
+  });
+  page.on("response", response => {
+    if (response.status() >= 400 && response.url().startsWith(base)) {
+      results.network.push([response.status(), new URL(response.url()).pathname]);
+    }
+  });
+}
+
+async function check(name, fn) {
+  try {
+    await fn();
+    results.operations.push(name);
+  } catch (error) {
+    console.log("CHECK FAILED", name, error.message.slice(0,340));
+    results.failures.push({name, reason: error.message.slice(0,340)});
+  }
+}
+
+async function ready(page) {
+  await page.locator("main h1").first().waitFor();
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await Promise.all([...document.images].map(img => {
+      img.loading = "eager";
+      return img.decode();
+    }));
+  });
+}
+
+async function open(page, path) {
+  const response = await page.goto(base + path, { waitUntil: "load", timeout: 15000 });
+  assert.equal(response.status(), 200, path);
+  await ready(page);
+  assert.equal(new URL(page.url()).pathname, path);
+}
+
+
+async function checkCopy(page,path) {
+  const complete = await page.evaluate(() => {
+    const copy = [...document.querySelectorAll("header.site-header,main,footer")].map(el => el.textContent);
+    const meta = [...document.querySelectorAll("[aria-label],[title],[alt],meta[name='description']")]
+      .flatMap(el => ["aria-label","title","alt","content"].map(name => el.getAttribute(name)));
+    return [document.title, ...copy, ...meta].join(" ");
+  });
+  assert.ok(!terms.test(complete), "Unpublished copy on "+path);
+  if (/^\/(ja|en)\/creations(\/web-card-game)?$/.test(path)) {
+    assert.match(complete,/ブラウザ向けカードゲーム|Browser card game/);
+  }
+  if (path.endsWith("/contact")) assert.match(complete,/受付準備中|not open yet/);
+}
+async function verifyLayout(page, path, width, bucket) {
+  await checkCopy(page, path);
+  const measurement = await page.evaluate(() => {
+    const root = document.documentElement;
+    const headings = [...document.querySelectorAll("main h1")];
+    const links = [...document.links];
+    const clipped = [...document.querySelectorAll("h1,h2,h3,p:not(.sr-only),li,button,.line-link,.desktop-nav,.header-inner, .footer-links")].filter(el => {
+      const box = el.getBoundingClientRect();
+      return box.width > 0 && (box.left < -1 || box.right > innerWidth + 1 || (el.clientWidth && el.scrollWidth > el.clientWidth + 2));
+    }).map(el => [el.localName, el.className, el.textContent.slice(0,40)]);
+    const hero = document.querySelector(".film h1");
+    const headLines = hero ? Math.round(hero.getBoundingClientRect().height / parseFloat(getComputedStyle(hero).lineHeight)) : null;
+    const bad = links.filter(link => link.protocol.startsWith("http") && link.origin !== location.origin &&
+      (link.protocol !== "https:" || link.target !== "_blank" || !link.rel.includes("noopener") || !link.rel.includes("noreferrer")));
+    return {
+      path: location.pathname, lang: root.lang, title: document.title, width: innerWidth, delta: root.scrollWidth - root.clientWidth,
+      h1: headings.length, headLines, clipped, broken: [...document.images].filter(img => !img.complete || img.naturalWidth === 0).length,
+      images: document.images.length, badLinks: bad.length, forms: document.forms.length,
+      links: [...new Set(links.filter(link => link.origin === location.origin).map(link => link.pathname))],
+      unsafe: /([\w.+-]+@[\w-]+\.[a-z]+|\d+[%％]|[0-9]{2,4}-[0-9]{2,4}-[0-9]{4}|株式会社|合同会社|guaranteed results|access_token|開発者用デバッグ)/i.test(document.body.innerText),
+    };
+  });
+  bucket.push(measurement);
+  assert.equal(measurement.width, width);
+  assert.equal(measurement.path, path);
+  assert.equal(measurement.lang, path.slice(1, 3));
+  assert.equal(measurement.delta, 0);
+  assert.equal(measurement.h1, 1);
+  assert.equal(measurement.broken + measurement.forms + measurement.badLinks, 0);
+  assert.equal(measurement.unsafe, false);
+  assert.deepEqual(measurement.clipped, []);
+  assert.ok(measurement.links.every(link => routes.includes(link)), measurement.links.join(","));
+  if (measurement.headLines) assert.equal(measurement.headLines, 2);
+}
+
+// Axe cannot infer the background behind text over a moving optical film.
+// Sample the rendered pixels of the same view with only the text paint hidden.
+async function heroContrast(page, path, width) {
+  const regions = await page.evaluate(() => {
+    const walker = document.createTreeWalker(document.querySelector(".film-title"), NodeFilter.SHOW_TEXT);
+    const regions = [];
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      if (!node.textContent.trim()) continue;
+      const style = getComputedStyle(node.parentElement);
+      const color = style.color.match(/\d+/g).slice(0,3).map(Number);
+      const size = parseFloat(style.fontSize);
+      const large = size >= 24 || (Number(style.fontWeight) >= 700 && size >= 18.67);
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      for (const r of range.getClientRects()) {
+        if (r.width && r.height) regions.push({
+          tag: node.parentElement.className || node.parentElement.tagName,
+          rect:[Math.ceil(r.x),Math.ceil(r.y),Math.floor(r.right),Math.floor(r.bottom)], color, large,
+        });
+      }
+    }
+    return regions;
+  });
+  assert.ok(regions.length >= 6);
+  const hideText = await page.addStyleTag({content:
+    ".film-title, .film-title * { -webkit-text-fill-color:transparent!important; text-decoration-color:transparent!important; }"
+  });
+  let pixels;
+  try {
+    pixels = (await page.screenshot({type:"png"})).toString("base64");
+  } finally {
+    await hideText.evaluate(el => el.remove());
+  }
+  const readout = await page.evaluate(async ({regions,pixels}) => {
+    const source = new Image();
+    source.src = "data:image/png;base64,"+pixels;
+    await source.decode();
+    const surface = document.createElement("canvas");
+    surface.width = source.naturalWidth;
+    surface.height = source.naturalHeight;
+    const ctx = surface.getContext("2d");
+    ctx.drawImage(source,0,0);
+    const {data, width, height} = ctx.getImageData(0, 0, surface.width, surface.height);
+    const linear = Array.from({length:256},(_,i) => {
+      const v = i / 255;
+      return v <= 0.04045 ? v / 12.92 : ((v+0.055)/1.055)**2.4;
+    });
+    const lum = (r,g,b) => 0.2126*linear[r] + 0.7152*linear[g] + 0.0722*linear[b] + 0.05;
+    return regions.map(({tag,color,rect:[x0,y0,x1,y1],large}) => {
+      let ratio = 21;
+      if (y0 < 0 || y1 > height || x0 < 0 || x1 > width) throw Error("Text outside contrast sample");
+      const fg = lum(...color);
+      for (let y = y0; y < y1; y++) {
+        for (let x = x0; x < x1; x++) {
+          const p = (y*width+x)*4;
+          const bg = lum(data[p],data[p+1],data[p+2]);
+          ratio = Math.min(ratio, Math.max(bg,fg) / Math.min(bg,fg));
+        }
+      }
+      return {tag, ratio:Math.floor(ratio * 100) / 100, minimum:large ? 3 : 4.5};
+    });
+  }, {regions,pixels});
+  results.heroContrast.push({path,width,readout});
+  for (const {tag,ratio,minimum} of readout) assert.ok(ratio >= minimum, tag + " contrast " + ratio);
+}
+
+async function audit(page, path, width) {
+  await page.addScriptTag({path: axe});
+  const run = await page.evaluate(async () => {
+    const report = await window.axe.run(document, {
+      runOnly: {type: "tag", values: ["wcag2a","wcag2aa","wcag21a","wcag21aa"]},
+    });
+    return {
+      rules: report.passes.length,
+      contrast: report.passes.find(r => r.id === "color-contrast")?.nodes.length || 0,
+      incomplete: report.incomplete.map(r => [r.id, r.nodes.map(n => n.target.join(" ")).slice(0,15)]),
+      violations: report.violations.map(r => ({
+        id:r.id, nodes:r.nodes.map(n => [n.target.join(" "),n.failureSummary?.slice(0,210)]).slice(0,10),
+      })),
+    };
+  });
+  results.accessibility.push({path, width, ...run});
+  if (run.violations.length) results.violations.push({path,width,violations:run.violations});
+}
+
+async function checkPublicBuild() {
+  let inspected = 0;
+  for (const dir of [".next/static", ".next/server/app"]) {
+    const files = await readdir(dir, { recursive: true, withFileTypes: true });
+    for (const file of files) {
+      if (!file.isFile() || (!/\.(html|rsc)$/.test(file.name) && !(dir === ".next/static" && file.name.endsWith(".js")))) continue;
+      const source = await readFile(join(file.parentPath, file.name), "utf8");
+      // Scan only the output served to visitors. The approved source is an archive.
+      assert.ok(!terms.test(source), "Review public copy in " + file.name);
+      inspected++;
+    }
+  }
+  assert.ok(inspected > routes.length);
+  console.log("Public files inspected", inspected);
+}
+
+const ref = name => join(process.env.RUNNER_TEMP, "proofs",name+".png");
+async function preview(name, buffer, maxWidth = 1200) {
+  const data = await sharp(buffer).resize({width:maxWidth,withoutEnlargement:true}).webp({quality:88}).toBuffer();
+  await writeFile("review/"+name+".webp",data);
+  const encoded = data.toString("base64");
+  const digest = createHash("sha1").update("blob " + data.length + "\0").update(data).digest("hex");
+  console.log("ASSET",name+".webp",encoded.length,digest);
+  for(let i=0;i<encoded.length;i+=3800) console.log("BLOCK",name+".webp",i,encoded.slice(i,i+3800));
+}
+
+async function view(page,name,full=false,stream=false,maxWidth=1200) {
+  const buffer = await page.screenshot({type:"png", fullPage:full, path:"review/"+name+".png",animations:"disabled"});
+  results.screenshots.push(name);
+  if (stream) await preview(name,buffer,maxWidth);
+  return buffer;
+}
+
+async function comparison(name,source,actual,w,h) {
+  const image = await sharp(source).removeAlpha().png().toBuffer();
+  const proof = await sharp(image).raw().toBuffer();
+  const shot = await sharp(actual).removeAlpha().raw().toBuffer();
+  assert.equal(shot.length,proof.length);
+  assert.equal(shot.length,w*h*3);
+  const overlay=Buffer.alloc(shot.length);
+  const delta=Buffer.alloc(shot.length);
+  for(let i=0;i<shot.length;i++){
+    overlay[i]=Math.round((shot[i]+proof[i])/2);
+    delta[i]=Math.abs(shot[i]-proof[i]);
+  }
+  const raw={width:w,height:h,channels:3};
+  await sharp(overlay,{raw}).png().toFile("review/"+name+"-overlay.png");
+  await sharp(delta,{raw}).png().toFile("review/"+name+"-diff.png");
+  await writeFile("review/"+name+"-reference.png",image);
+  const pair = await sharp({create:{width:w*2+8,height:h,channels:3,background:"#bbb"}})
+    .composite([{input:image,left:0,top:0},{input:actual,left:w+8,top:0}])
+    .png().toBuffer();
+  await writeFile("review/"+name+"-pair.png",pair);
+  await preview(name+"-pair",pair,Math.min(1700, w*2+8));
+  const areas = w>1000?
+    {header:[0,0,w,88],headline:[88,236,732,447],copy:[83,456,748,574],cta:[92,590,390,663],glass:[755,90,1442,795],floor:[0,792,w,h]}:
+    {header:[0,0,w,76],headline:[26,150,477,312],copy:[26,316,481,419],cta:[33,432,269,500],glass:[116,495,506,920],floor:[0,920,w,h]};
+  const diff={};
+  for(const [label,[x0,y0,x1,y1]] of Object.entries(areas)){
+    let sum=0,pixels=0;
+    for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++)for(let c=0;c<3;c++){
+      sum+=delta[(y*w+x)*3+c];pixels++;
+    }
+    diff[label]=+(sum/pixels).toFixed(2);
+  }
+  console.log("REGIONS",name,JSON.stringify(diff));
+}
+
+async function references(){
+  for(const [width,height,name] of [[1586,992,"desktop"],[506,1024,"mobile"]]){
+    const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1,reducedMotion:"reduce",locale:"ja-JP"});
+    observe(page);
+    await open(page,"/ja");
+    // Reduced motion uses the real poster at time zero. Match the live chrome
+    // by also taking a time-zero capture with normal motion below.
+    await view(page,name+"-static",false,false);
+    await page.emulateMedia({reducedMotion:"no-preference"});
+    await page.waitForFunction(()=>document.querySelector("video")?.readyState>=2);
+    await page.evaluate(async()=>{
+      const video=document.querySelector("video");
+      video.pause();
+      video.currentTime=0;
+      await new Promise(r=>video.addEventListener("seeked",r,{once:true}));
+    });
+    await page.waitForTimeout(120);
+    const frame = await view(page,name+"-actual",false,true,1586);
+    const expected = name==="desktop" ? await readFile(ref("night")) :
+      await sharp(ref("mobile")).extract({left:0,top:0,width,height}).png().toBuffer();
+    await comparison(name,expected,frame,width,height);
+    const metrics=await page.evaluate(()=>[".brand-mark",".studio-name","h1",".film-deck",".film-title .line-link",".cinema",".sapphire"].map(q=>{
+      const target=document.querySelector(q);
+      const {x,y,width,height}=target.getBoundingClientRect();
+      return [q,...[x,y,width,height].map(Math.round),getComputedStyle(target).fontSize];
+    }));
+    console.log("METRICS", name,JSON.stringify(metrics));
+    const distance=await page.evaluate(()=>document.querySelector(".prologue").offsetHeight-document.querySelector(".film").offsetHeight);
+    for (const [key,position] of [["peek",.52],["turn",.89],["bridge",1.66]]){
+      await page.evaluate(y=>scrollTo({top:y,behavior:"instant"}),distance*position);
+      await page.waitForTimeout(220);
+      await view(page,name+"-"+key,false,true,1000);
+    }
+    await page.close();
+  }
+}
+
+async function layouts(width,height) {
+  const page=await browser.newPage({viewport:{width,height},reducedMotion:"reduce",locale:"ja-JP"});
+  observe(page);
+  for(const path of routes) {
+    await check("layout "+width+path,async()=>{
+      await open(page,path);
+      const name=width+path.replaceAll("/","-");
+      const print=width===1440 || width===390;
+      const home=path.length===3;
+      const stream=print&&(home||path==="/ja/creations"||path==="/ja/about"||path==="/ja/contact"||
+        path==="/ja/services"||path==="/ja/creations/business-web-mobile"||path==="/en/creations"||path==="/en/contact")
+        ||home&&width===768;
+      if(print||stream)await view(page,name,true,stream,width===1440?930:width);
+      if(home)await heroContrast(page,path,width);
+      await verifyLayout(page,path,width,results.layouts);
+      if(print){
+        await audit(page,path,width);
+        const next=(path.startsWith("/ja")?"/en":"/ja")+path.slice(3);
+        const toggle=page.locator(".site-header .language-switch a:not([aria-current])");
+        await toggle.click();
+        await page.waitForURL(base+next);
+        await ready(page);
+        assert.equal(await page.locator("html").getAttribute("lang"),next.slice(1,3));
+        results.toggles.push([width,path,next]);
+      }
+    });
+  }
+  await page.close();
+}
+async function boundaries(){
+  const page=await browser.newPage({reducedMotion:"reduce"});
+  observe(page);
+  for(const [w,h] of [[320,690],[360,780],[499,880],[500,920],[700,980],[701,980],[800,600],[960,720],[961,780],[1024,768],[1280,720],[1920,1080],[2320,1160]]) {
+    await page.setViewportSize({width:w,height:h});
+    for(const lang of ["ja","en"])for(const suffix of ["","/creations","/contact"]){
+      const path="/"+lang+suffix;
+      await check("boundary "+w+path,async()=>{
+        await open(page,path);
+        if(!suffix) {
+          assert.equal(await page.locator(".toggle-film:visible").count(),0);
+          assert.equal(await page.locator("video").getAttribute("src"),null);
+          await heroContrast(page,path,w);
+        }
+        await verifyLayout(page,path,w,results.boundaries);
+      });
+    }
+  }
+  await page.close();
+}
+async function reviewRedirects(){
+  const page=await browser.newPage({reducedMotion:"reduce"});
+  observe(page);
+  for(const lang of ["ja","en"]) {
+    for(const legacy of ["/blog","/blog/example","/apps",...products.map(id=>"/apps/"+id)]){
+      await check("unlisted "+lang+legacy,async()=>{
+        const res=await page.goto(base+"/"+lang+legacy);
+        assert.ok(res.ok());
+        await ready(page);
+        assert.equal(new URL(page.url()).pathname,"/"+lang+"/creations");
+        assert.doesNotMatch(await page.locator("body").innerText(),terms);
+      });
+    }
+  }
+  await page.close();
+}
+async function journeys(lang,mobile){
+  const root="/"+lang;
+  const directory=root+"/creations";
+  const label=lang+(mobile?" touch":" desktop");
+  const page=await browser.newPage({
+    viewport:mobile?{width:390,height:844}:{width:1440,height:900},
+    hasTouch:mobile,isMobile:mobile,reducedMotion:"reduce",locale:lang==="ja"?"ja-JP":"en-US",
+    permissions:["clipboard-read","clipboard-write"],acceptDownloads:true
+  });
+  observe(page);
+  const nav=mobile?".mobile-nav":".desktop-nav";
+  const menu=page.locator(".menu-toggle");
+  async function go(path,locator){
+    if(locator) await page.locator(locator).first().click();
+    await page.waitForURL(base+path,{timeout:6000});await ready(page);
+  }
+  await check("skip link and focus "+label,async()=>{
+    await open(page,root);
+    await page.keyboard.press("Tab");
+    assert.equal(await page.locator(":focus").getAttribute("href"),"#main-content");
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(()=>document.activeElement?.id==="main-content");
+  });
+  await check("home CTA, back, forward "+label,async()=>{
+    await open(page,root);
+    await go(directory,".film-title .line-link");
+    await page.goBack();await go(root);
+    await page.goForward();await go(directory);
+  });
+  if(mobile) await check("menu trap, Escape and history "+label,async()=>{
+    await open(page,root);
+    await menu.focus();await page.keyboard.press("Enter");
+    await page.locator(".mobile-nav").waitFor();
+    assert.equal(await page.locator("main").evaluate(e=>e.inert),true);
+    await page.keyboard.press("Tab");assert.equal(await page.locator(":focus").getAttribute("href"),directory);
+    await page.locator(".mobile-nav a").last().focus();await page.keyboard.press("Tab");
+    assert.ok(await page.locator(".wordmark:focus").count());
+    await page.keyboard.press("Escape");await page.locator(".mobile-nav").waitFor({state:"hidden"});
+    assert.equal(await page.locator(".menu-toggle:focus").count(),1);
+    assert.equal(await page.locator("main").evaluate(e=>e.inert),false);
+    await menu.tap();await menu.tap();
+    assert.equal(await menu.getAttribute("aria-expanded"),"false");
+  });
+  await check("all filters, keyboard, history and language "+label, async()=>{
+    await open(page,directory);
+    const buttons=page.locator(".filters button");
+    const rows=page.locator(".work-list li");
+    assert.equal(await rows.count(),6);
+    for(const [i,n] of [[1,2],[2,2],[3,1],[4,1],[0,6],[4,1]]){
+      await buttons.nth(i).focus();await page.keyboard.press("Enter");
+      await page.waitForFunction(n=>document.querySelectorAll(".work-list li").length===n,n);
+      assert.equal(await rows.count(),n);
+      assert.equal(await buttons.nth(i).getAttribute("aria-pressed"),"true");
+    }
+    await page.goBack();await page.waitForFunction(()=>document.querySelectorAll(".work-list li").length===6);
+    await page.goForward();await page.waitForFunction(()=>document.querySelectorAll(".work-list li").length===1);
+    assert.equal(await page.locator(".work-list a").first().getAttribute("href"),directory+"/web-card-game");
+    const translated=(lang==="ja"?"/en":"/ja")+"/creations?filter=game";
+    await go(translated,".site-header .language-switch a:not([aria-current])");
+    await page.waitForFunction(()=>document.querySelectorAll(".work-list li").length===1);
+    await go(directory+"?filter=game",".site-header .language-switch a:not([aria-current])");
+    await page.waitForFunction(()=>document.querySelectorAll(".work-list li").length===1);
+    await go(directory+"/web-card-game",".work-list a");
+    assert.doesNotMatch(await page.locator("main").textContent(),terms);
+    await page.locator("summary").click();assert.ok(await page.locator("details[open]").count());
+    await go(directory+"/"+work[0],".next-work");
+    await go(directory,".back-link");
+    await page.locator(".work-list a").nth(1).focus();
+    await page.waitForFunction(()=>document.querySelector(".front-print")?.pathname.endsWith("workflow-automation"));
+    if(!mobile) {
+      await page.locator(".work-list a").nth(3).hover();
+      await page.waitForFunction(()=>document.querySelector(".front-print")?.pathname.endsWith("recruitment-matching"));
+    }
+  });
+  await check("navigation and related work "+label,async()=>{
+    await open(page,root);
+    if(mobile)await menu.tap();
+    await go(root+"/services",nav+" a[href='"+root+"/services']");
+    if(mobile)assert.equal(await menu.getAttribute("aria-expanded"),"false");
+    await page.locator(".task-links a").nth(2).click();
+    await page.waitForURL(base+root+"/services#automation");
+    await go(directory+"/"+work[1],"#automation a");
+    if(mobile)await menu.tap();
+    await go(root+"/about",nav+" a[href='"+root+"/about']");
+    await go(root+"/contact",".guide-page .line-link");
+  });
+  await check("contact copy and download "+label,async()=>{
+    await open(page,root+"/contact");
+    assert.equal(await page.locator("form,input,textarea").count(),0);
+    assert.equal(await page.locator(".brief li").count(),5);
+    await page.locator(".template-actions button").click();
+    await page.waitForFunction(()=>!!document.querySelector(".copy-feedback")?.textContent);
+    const clip=await page.evaluate(()=>navigator.clipboard.readText());
+    assert.match(clip,/5\. /);
+    const download=page.waitForEvent("download");
+    await page.locator("a[download]").click();
+    const file=await download;
+    assert.equal(file.suggestedFilename(),"abocado-"+lang+".txt");
+    assert.equal(await readFile(await file.path(),"utf8"),clip);
+    await page.evaluate(()=>Object.defineProperty(navigator,"clipboard",{value:undefined,configurable:true}));
+    await page.locator(".template-actions button").click();
+    await page.locator(".manual-copy").waitFor();
+    assert.equal(await page.locator(".manual-copy").textContent(),clip);
+    assert.equal(await page.evaluate(()=>getSelection().toString().trim()),clip.trim());
+    await go(root+"/services",".page-outro .line-link");
+    if(mobile)await menu.tap();
+    await go(root+"/contact",nav+" a[href='"+root+"/contact']");
+  });
+  await page.close();
+}
+
+async function checkFilm(mobile) {
+  const width=mobile?390:1440,height=mobile?844:900;
+  const page=await browser.newPage({viewport:{width,height},hasTouch:mobile,isMobile:mobile});
+  observe(page);
+  await check("film playback "+width,async()=>{
+    await open(page,"/ja");
+    const v=page.locator("video");
+    await page.waitForFunction(()=>document.querySelector("video")?.currentTime>.18);
+    const attrs=await v.evaluate(v=>[v.loop,v.muted,v.duration,v.videoWidth,v.videoHeight]);
+    assert.deepEqual(attrs,[true,true,12,mobile?506:1586,mobile?1024:992]);
+    const initial=await page.locator(".sapphire").getAttribute("style");
+    await page.waitForTimeout(600);
+    assert.notEqual(initial,await page.locator(".sapphire").getAttribute("style"));
+    await heroContrast(page,"/ja/playing",width);
+    await page.locator(".toggle-film").click();
+    await page.waitForFunction(()=>document.querySelector("video").paused);
+    const pauseTime=await v.evaluate(v=>v.currentTime);
+    await page.waitForTimeout(240);
+    assert.equal(pauseTime,await v.evaluate(v=>v.currentTime));
+    await page.locator(".toggle-film").click();
+    await page.waitForFunction(()=>!document.querySelector("video").paused);
+    await v.evaluate(v=>{v.currentTime=11.63;});
+    await page.waitForFunction(()=>document.querySelector("video").currentTime<1.5);
+    assert.ok(await v.evaluate(v=>!v.paused&&!v.ended));
+    if(!mobile){
+      await page.mouse.move(1170,460);
+      await page.waitForFunction(()=>document.querySelector(".pointer.follow"));
+    }
+    await page.evaluate(()=>scrollTo({top:document.querySelector(".prologue").offsetHeight*.23,behavior:"instant"}));
+    await page.waitForFunction(()=>Number(getComputedStyle(document.querySelector(".aperture")).opacity)>.1);
+    await page.evaluate(()=>scrollTo({top:document.body.scrollHeight,behavior:"instant"}));
+    await page.waitForFunction(()=>document.querySelector("video").paused);
+    await page.evaluate(()=>scrollTo({top:0,behavior:"instant"}));
+    await page.waitForFunction(()=>!document.querySelector("video").paused);
+    await page.emulateMedia({reducedMotion:"reduce"});
+    await page.waitForFunction(()=>document.querySelector("video").paused);
+    assert.equal(await page.locator(".toggle-film:visible").count(),0);
+    console.log("FILM_OK",width,attrs.join(","));
+  });
+  await page.close();
+}
+try {
+  await check("public static HTML, RSC and client chunks",checkPublicBuild);
+  await check("reference captures",references);
+  for(const [w,h] of widths)await layouts(w,h);
+  for(const lang of ["ja","en"]) for(const mobile of [false,true]) await journeys(lang,mobile);
+  for(const mobile of [false,true]) await checkFilm(mobile);
+  await reviewRedirects();
+  await boundaries();
+  await check("submission disabled on isolated server",async()=>{
+    const res=await fetch(base+"/api/contact",{method:"POST"});
+    assert.equal(res.status,503);
+  });
+  await check("external repository link",async()=>{
+    const url="https://github.com/appar377/my-portfolio";
+    const res=await fetch(url,{method:"HEAD",signal:AbortSignal.timeout(12000)});
+    results.external.push([url,res.status]);
+    assert.ok(res.ok);
+  });
+} finally {
+  await browser.close();
+  await writeFile("review/results.json",JSON.stringify(results,null,2));
+  const {layouts,boundaries,toggles,accessibility,operations,violations,errors,failures,external,network} = results;
+  const summary = {
+    sha:results.sha,browser:results.browser,layouts:layouts.length,boundaries:boundaries.length,
+    toggles:toggles.length,audits:accessibility.length,contrast:accessibility.reduce((sum,t)=>sum+t.contrast,0),
+    incomplete:[...new Set(accessibility.flatMap(t=>t.incomplete.map(r=>r[0])))],
+    heroSamples:results.heroContrast.length,
+    minContrast:Math.min(...results.heroContrast.flatMap(t=>t.readout.map(v=>v.ratio))),
+    operations:operations.filter(t=>!t.startsWith("layout")&&!t.startsWith("boundary")).length,
+    screenshots:results.screenshots.length,errors:errors.length,failures:failures.length,violations:violations.length,network:network.length,external
+  };
+  console.log("REPORT",JSON.stringify(summary));
+  for(const type of ["failures","errors","network","violations"]) for (const item of results[type].slice(0,14)) console.log("ISSUE",type,JSON.stringify(item).slice(0,850));
+  for(const l of [...layouts,...boundaries].filter(l=>l.clipped.length||l.delta||l.headLines>2).slice(0,24))console.log("LAYOUT",l.width,l.path,l.delta,JSON.stringify(l.clipped));
+  if(failures.length || violations.length || errors.length || network.length ||
+    layouts.length!==routes.length*4 || toggles.length!==routes.length*2 || accessibility.length!==routes.length*2 ||
+    boundaries.length!==78 || results.heroContrast.length!==36 || external.length!==1)process.exitCode=1;
+}
