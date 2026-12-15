@@ -13,6 +13,7 @@ concurrency:
 
 jobs:
   plates:
+    if: github.event.before == '0000000000000000000000000000000000000000' || contains(github.event.head_commit.message, '[plates]')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -69,6 +70,7 @@ jobs:
           path: render/*.blend
           retention-days: 30
   type:
+    if: github.event.before == '0000000000000000000000000000000000000000' || contains(github.event.head_commit.message, '[type]')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

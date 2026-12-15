@@ -174,13 +174,26 @@ struct Film {
             V halfDir=(l+V{0,0,1}).unit();
             float ndh=sat(g.n.dot(halfDir));
             float spec=lobe(25*(1-ndh));
-            float a=g.phase-time-.32f*sinf(time);
+            // The key sweeps the ribbed return before crossing the ring.
+            float a=g.phase-time-.53f*sinf(time)-.12f*sinf(2*time);
             float phi=g.id==0?a-3.98f:a-1.9f;
             float key=lobe(23*(1-cosf(phi)));
             float floor=lobe(5*(1-sinf(2*phi)));
             float thin=lobe(126*(1-cosf(phi+.076f*g.polish)));
-            float amount=.37f*key+.225f*floor+.36f*thin+.205f*spec;
-            float gleam=(.24f+g.polish*.76f)*amount+g.edge*.18f*spec;
+            float trail=lobe(42.f*(1.f-cosf(a-time+.4f*g.polish)));
+            float pulse=.5f-.5f*cosf(time);
+            float amount=.48f*key+.27f*floor+.56f*thin+.28f*spec+.36f*trail;
+            // Reflect the blue orb along the actual curved surface. Fresnel
+            // lifts the rim as the foreground pass approaches the camera.
+            V ray=(frame.center-g.pos).unit();
+            float glancing=sat(g.n.dot(ray));
+            float focus=lobe(12.f*(1.f-glancing));
+            float streak=lobe((g.pos.x-frame.center.x)*.011f);
+            float glow=sat((frame.center.z-32.f)/268.f);
+            float blue=g.mask*(.45f*focus+.32f*streak+.23f*g.edge)*(.03f+.68f*glow);
+            base=glare(base,V{.022f,.35f,.99f}*blue);
+            base=base*(1.f-.16f*pulse*(1.f-trail)*g.mask);
+            float gleam=(.24f+g.polish*.76f)*amount+g.edge*.24f*spec;
             float weight=g.mask*(.5f+.5f*sat((base.z-68)/110.f));
             // A narrow warm softbox crosses a broader blue sky reflection.
             V fill=mix(V{.42f,.69f,1},V{1,.9f,.76f},.19f+.81f*thin);
@@ -215,7 +228,7 @@ struct Film {
                 float power=lobe((1-refl.dot(light))*10);
                 float edge=powf(1-n.z,4.f);
                 float caustic=lobe((1-refl.dot(V{-light.x,-light.y,light.z}))*16);
-                V lit=glare(base, V{.91f,.98f,1}*(.82f*key+.16f*power)
+                V lit=glare(base, V{.91f,.98f,1}*(.88f*key+.12f*power)
                                          + V{.05f,.41f,1}*(.3f*caustic+.34f*edge));
                 RGB col=rgb(lit);
                 int ofs=4*((size*(index/cols)+y)*size*cols+(index%cols)*size+x);

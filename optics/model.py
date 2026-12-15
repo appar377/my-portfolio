@@ -111,12 +111,17 @@ def film(name, width, height, outer, inner, center, mobile=False):
     key.data.size, key.data.size_y = 2.4,0.52
     for i in range(0,361,6):
         t = tau*i/360
-        orb.location = world(sx + radius*(0.39*(cos(t)-1)+0.16*sin(t)),
-                             sy + radius*(0.42*sin(t)+0.07*sin(2*t)), 32+32*sin(t))
-        orb.rotation_euler = (0.07*sin(t),0.16*sin(t),0.1*(1-cos(t)))
+        # A tilted orbit. Accelerate near the lens and linger at the far turn.
+        # Z is measured in camera pixels. The browser uses a 720px focal length.
+        arc = t + 0.53*sin(t) + 0.12*sin(2*t)
+        dx = 1.10*(cos(arc)-1) - 1.65*sin(arc)
+        dy = 0.68*(1-cos(arc)) - 2.02*sin(arc) - 0.22*sin(2*arc)
+        dz = 234*sin(arc) + 48*(1-cos(arc)) + 22*sin(2*arc)
+        orb.location = world(sx + radius*dx, sy + radius*dy, 32+dz)
+        orb.rotation_euler = (0.17*sin(arc),0.28*sin(arc),0.30*(1-cos(arc)))
         orb.keyframe_insert(data_path="location",frame=1+i)
         orb.keyframe_insert(data_path="rotation_euler",frame=1+i)
-        key.location = (outer[0]/100-width/200+4*cos(2.35+t),4*sin(2.35+t),4+sin(t))
+        key.location = (outer[0]/100-width/200+5*cos(2.35+arc),4*sin(2.35+arc),4+1.35*sin(arc))
         key.keyframe_insert(data_path="location",frame=1+i)
 
     # Compact mesh stream for the offline C++ rasterizer. The UV phases
