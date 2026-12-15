@@ -30,18 +30,18 @@ npm start -- --hostname localhost --port 3077
 | 6事例の背景・担当・実装 | `src/content/case-studies.ts`, `src/content/work-copy.ts` | 実装した範囲を原資料と照合する |
 | ナビゲーション・言語切替 | `src/content/navigation.ts`, `Header.tsx`, `SettingLang.tsx` | キーボードと履歴移動も試す |
 | 画面構成とスタイル | `src/app/[locale]/`, `src/app/studio-site.css` | 日英の改行、狭い幅、横向きで確認する |
-| 映像とスクロール | `src/components/LightFilm.tsx`, `StudioMotion.tsx`, `src/content/orbit.json` | 一時停止、再生拒否、視差効果を減らす設定を試す |
+| 映像とスクロール | `src/components/LightFilm.tsx`, `StudioMotion.tsx`, `OpticalPassage.ts`, `src/content/orbit.json` | 一時停止、再生拒否、視差効果を減らす設定を試す |
 | お問い合わせ | `src/components/Worksheet.tsx`, `EnquiryMemo.tsx` | ひな形のコピーとテキスト保存のみを提供する |
 
 窓口は受付準備中です。送信フォームはなく、`src/config/contact.ts` で既存APIを停止しています。入力や送信のテストは行いません。ローカル検証ではデータを持たないリクエストに HTTP 503 が返ることを確認します。
 
-トップでは事例、できること、ご依頼ガイド、お問い合わせの順に画面が重なります。縦方向のスクロール量を使い、動きを減らす設定では通常の縦配置に戻ります。お問い合わせには専用ページと同じ整理シートがあり、ホームのナビゲーションからは最下部の `#contact` に移動します。
+トップでは波打つガラスの輪を通って開発事例へ進みます。その先では事例写真の反射、アーチ、ガイドの青い輪が、次のページへの入口です。縦スクロールに合わせて実際のページを円形に切り抜き、WebGL 2 で内壁の反射を描画します。非対応環境では CSS の光に切り替えます。動きを減らす設定では通常の縦配置に戻ります。お問い合わせには専用ページと同じ整理シートがあり、ホームのナビゲーションからは最下部の `#contact` に移動します。
 
 公開を見合わせている旧 `/apps` と `/blog`、および配下の個別URLは、同じ言語の開発事例一覧へ転送します。元の記録は `src/content/`、旧画面・製品画像は `src/content/archive/images/` に残しています。これらは配信用の `public/` には置きません。公開リポジトリなので機密情報の保管には使えません。
 
 ## 映像と書体
 
-[映像制作のソースと参照画像](https://github.com/appar377/my-portfolio/tree/ea01dbc9498b8de91c3124c4aa4ad28875bf85dd/optics)と[制作手順](https://github.com/appar377/my-portfolio/blob/ea01dbc9498b8de91c3124c4aa4ad28875bf85dd/.github/workflows/optics.yml)を別の作業ブランチに固定しています。Blenderでリング、ガラスの軌道、球とライトを作成し、C++17で面の向きと距離から反射光を計算して参照画像の背景素材に合成します。球の前後移動と照明を同じ12秒の周期で計算し、独立した画像列と軌道データで再生します。ブラウザでの再生にBlenderやC++処理系は不要です。
+[映像制作のソースと参照画像](https://github.com/appar377/my-portfolio/tree/30cc7c676c302bc0992b277699d6d9e87913c484/optics)と[制作手順](https://github.com/appar377/my-portfolio/blob/30cc7c676c302bc0992b277699d6d9e87913c484/.github/workflows/optics.yml)を別の作業ブランチに固定しています。Blenderでリング、ガラスの軌道、球とライトを作成し、C++17で面の向きと距離から反射光を計算して参照画像の背景素材に合成します。輪の36段階の変形と球の前後移動、照明を同じ12秒の周期で計算し、独立した画像列と軌道データで再生します。ブラウザでの再生にBlenderやC++処理系は不要です。
 
 - `public/optics/` に横長・縦長の12秒ループ、静止画、写真素材とフォントを収録しています。動画は音声なし、毎秒30フレームのH.264です。
 - 写真は案件を説明するイメージです。顧客名や実際の業務画面は掲載しません。

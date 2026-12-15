@@ -11,6 +11,7 @@ import type { ReactNode } from "react";
 function Chapter({ name, children }: { name: string; children: ReactNode }) {
   return (
     <div className={`chapter chapter-${name}`} id={name} tabIndex={-1}>
+      {name === "work" && <span className="landing" id="selected" tabIndex={-1} />}
       <div className="chapter-lock">
         <div className="chapter-face">{children}</div>
       </div>
@@ -57,7 +58,7 @@ export default async function Home({ params }: LocalePageProps) {
       <div className="daylight">
         <Chapter name="work">
           <div className="bridge" aria-hidden="true" />
-          <section className="page-width home-work" id="selected" tabIndex={-1}>
+          <section className="page-width home-work">
             <h2>{c.homeWork}</h2>
             <WorkExplorer home locale={locale} labels={c.filters} />
             <LineLink href={`/${locale}/creations`}>{c.allLink}</LineLink>

@@ -2,12 +2,50 @@
 
 import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
+import { createPassage, type Passage } from "./OpticalPassage";
 
-// Native scroll remains the timeline. The measured chapter height includes
-// wrapped text, so small screens and zoom keep all the lower controls in reach.
-function mountChapters(element: HTMLElement | null, layout: () => void) {
-  if (!element) return null;
-  const root = element;
+const clamp = (n: number) => Math.min(1, Math.max(0, n));
+const ease = (x: number) => clamp(x) ** 2 * (3 - 2 * clamp(x));
+const px = (n: number) => n.toFixed(2) + "px";
+const move = (x: number, y: number, z: number, angle: number) =>
+  `translate3d(${px(x)},${px(y)},0) rotate(${angle.toFixed(3)}deg) scale(${z.toFixed(5)})`;
+
+function anchor(element: HTMLElement, frame: HTMLElement, x: number, y: number) {
+  let left = element.offsetWidth * x;
+  let top = element.offsetHeight * y;
+  let el: HTMLElement | null = element;
+  while (el && el !== frame) {
+    left += el.offsetLeft;
+    top += el.offsetTop;
+    el = el.offsetParent as HTMLElement | null;
+  }
+  return [left, top];
+}
+
+// A projection, a CSS clipping plane and the optical shader all use the
+// same vanishing point. No wheel, touch or browser history is intercepted.
+function flight(scene: number, progress: number, start: number[], w: number, h: number): Passage {
+  const t = progress;
+  const across = ease(t / 0.54);
+  const turn = Math.sin(2 * Math.PI * t) * Math.sin(Math.PI * t);
+  const side = Math.min(w, h);
+  const far = Math.hypot(w, h) * 0.565;
+  const aperture = side * 0.155;
+  const radius = aperture * ease((t - 0.075) / 0.43) +
+    (far - aperture) * ease((t - 0.435) / 0.565) ** 1.53;
+  return {
+    x: start[0] + (w / 2 - start[0]) * across + side * 0.061 * turn * (scene % 2 ? -1 : 1),
+    y: start[1] + (h / 2 - start[1]) * across + side * 0.042 * turn,
+    ratio: 0.72 + 0.28 * ease(t / 0.66),
+    radius,
+    edge: side * 0.028 + (far * 1.7) * ease(t / 0.476),
+    opacity: ease(t / 0.196) * (1 - ease((t - 0.815) / 0.175)),
+    progress: t,
+    scene,
+  };
+}
+
+function mountChapters(root: HTMLElement, surface: HTMLElement, layout: () => void) {
   const query = matchMedia(
     "(prefers-reduced-motion: no-preference) and (min-height: 601px) and (min-width: 701px), " +
       "(prefers-reduced-motion: no-preference) and (min-height: 601px) and (orientation: portrait)",
@@ -16,17 +54,20 @@ function mountChapters(element: HTMLElement | null, layout: () => void) {
     page,
     lock: page.querySelector<HTMLElement>(".chapter-lock")!,
     face: page.querySelector<HTMLElement>(".chapter-face")!,
+    subject: page.querySelector<HTMLElement>(".prints, .arch, .prisms"),
   }));
   const prologue = root.querySelector<HTMLElement>(".prologue");
   if (!prologue || !chapters.length) return null;
   const film = prologue;
+  const passage = createPassage(surface);
   let update = true;
   let active = false;
   let focusFrame = 0;
-  const curve = (n: number) => {
-    const t = Math.max(0, Math.min(1, n));
-    return t * t * (3 - 2 * t);
-  };
+  let waypoints: number[][] = [];
+  let heights: number[] = [];
+  let distance = 0;
+  let width = 0;
+  let height = 0;
   function measure() {
     update = true;
     layout();
@@ -36,31 +77,74 @@ function mountChapters(element: HTMLElement | null, layout: () => void) {
     root.toggleAttribute("data-depth", active);
     for (const { lock, face } of chapters) {
       lock.style.removeProperty("--pin");
-      face.style.removeProperty("--lift");
-      face.style.removeProperty("--fold");
+      lock.style.removeProperty("transform");
+      lock.style.removeProperty("clip-path");
+      face.style.removeProperty("--departure");
+      face.style.removeProperty("transform");
+      face.style.removeProperty("transform-origin");
     }
+    surface.hidden = true;
     window.dispatchEvent(new Event("storylayout"));
     measure();
   }
   function paint() {
     if (!active) return;
-    // Read only untransformed page positions, then commit all visual changes.
     const positions = chapters.map(({ page }) => page.getBoundingClientRect().top);
-    const sizes = update ? chapters.map(({ lock }) => lock.offsetHeight) : null;
-    const distance = Math.max(1, chapters[0].page.offsetHeight - chapters[0].lock.offsetHeight);
+    const firstActive = film.dataset.fallback !== "true";
+    if (update) {
+      width = document.documentElement.clientWidth;
+      height = innerHeight;
+      distance = Math.max(1, -parseFloat(getComputedStyle(chapters[0].page).marginBottom));
+      heights = chapters.map(({ lock }) => lock.offsetHeight);
+      waypoints = chapters.map(({ face, subject }, i) => {
+        if (!subject) return [width / 2, height / 2];
+        const mobile = width <= 700;
+        const [u, v] = i === 0 ? [0.365, 0.353] : i === 1 ?
+          [0.49, 0.411] : [mobile ? 0.804 : 0.759, mobile ? 0.496 : 0.454];
+        const [x, y] = anchor(subject, face, u, v);
+        return [x, Math.max(height * .17, Math.min(height * .8, y - Math.max(0, heights[i] - distance)))];
+      });
+      waypoints.unshift([width * 0.5, height * 0.5]);
+    }
+    const times = positions.map((y, i) => i === 0 && !firstActive ? 1 : clamp(1 - y / distance));
+    const flights = times.map((t, i) => t > 0 && t < 1 ? flight(i, t, waypoints[i], width, height) : undefined);
     chapters.forEach(({ face, lock }, i) => {
-      if (sizes) lock.style.setProperty("--pin", `min(0px, 100svh - ${sizes[i]}px)`);
-      const lift = curve(positions[i] / distance);
-      const fold = curve(1 - (positions[i + 1] ?? distance) / distance);
-      const a = lift.toFixed(4);
-      const b = fold.toFixed(4);
-      if (a !== face.style.getPropertyValue("--lift")) face.style.setProperty("--lift", a);
-      if (b !== face.style.getPropertyValue("--fold")) face.style.setProperty("--fold", b);
+      if (update) lock.style.setProperty("--pin", `min(0px, 100svh - ${heights[i]}px)`);
+      const arriving = flights[i];
+      const exiting = flights[i + 1];
+      const departure = exiting?.progress ?? (times[i + 1] || 0);
+      const old = i < chapters.length - 1 && times[i + 1] === 1;
+      face.style.setProperty("--departure", departure.toFixed(4));
+      if (arriving) {
+        const { x, y, ratio, radius, progress: t } = arriving;
+        // Cancel native translation only while looking through the lens.
+        // At both ends the chapter keeps its natural document position.
+        lock.style.transform = `translate3d(0,${px(-positions[i])},0)`;
+        lock.style.clipPath = `ellipse(${px(radius*ratio*1.015)} ${px(radius*1.015)} at ${px(x)} ${px(y)})`;
+        face.style.transformOrigin = `${px(width/2)} ${px(height/2)}`;
+        const growth = 0.25 + 0.75 * ease((t - 0.12) / 0.762);
+        face.style.transform = move(x - width / 2, y - height / 2, growth,
+          (i % 2 ? -1 : 1) * 8 * (1 - ease(t / 0.86)));
+      } else {
+        lock.style.transform = "";
+        lock.style.clipPath = old || times[i] === 0 ? "inset(50%)" : "";
+        if (exiting) {
+          const { x, y, progress: t } = exiting;
+          const [u, v] = waypoints[i+1];
+          face.style.transformOrigin = `${px(u)} ${px(v + Math.max(0, heights[i] - distance))}`;
+          face.style.transform = move(x-u, y-v, 1 + 3.2 * ease(t / 0.61) ** 1.8,
+            (i % 2 ? -1 : 1) * 9 * ease(t / 0.62));
+        } else {
+          face.style.transformOrigin = "";
+          face.style.transform = "";
+        }
+      }
     });
+    if (scrollY > 0 && firstActive && positions[0] < distance * 1.5) passage.prepare();
+    passage.project(flights.find((p) => p !== undefined), width, height);
     update = false;
   }
-  // A sticky card may be physically inside the viewport but covered by its
-  // successor. A backward tab must reveal the actual focused control.
+  // Focus on a control beyond the aperture must also reveal that control.
   function reveal(event: FocusEvent) {
     const link = event.target;
     if (!active || !(link instanceof HTMLElement) || !link.matches(":focus-visible")) return;
@@ -74,12 +158,13 @@ function mountChapters(element: HTMLElement | null, layout: () => void) {
       const x = rect.left + rect.width / 2;
       const y = rect.top + rect.height / 2;
       const seen = link.contains(document.elementFromPoint(x, y));
-      const fold = idx < 0 ? 0 : Number(chapters[idx].face.style.getPropertyValue("--fold"));
-      if (seen && fold < 0.14 && rect.top > 0 && rect.bottom < innerHeight) return;
+      const entering = idx < 0 ? film.dataset.entered === "true" :
+        !!chapters[idx].lock.style.clipPath || !!chapters[idx].face.style.transform;
+      if (seen && !entering && rect.top > 0 && rect.bottom < innerHeight) return;
       const top = scrollY + (idx < 0 ? film : chapters[idx].page).getBoundingClientRect().top;
       // The page can be taller than the viewport. Clamp the adjustment to
       // the readable interval, before the next chapter starts to cover it.
-      const delta = idx < 0 ? 0 : rect.top - chapters[idx].face.getBoundingClientRect().top;
+      const delta = idx < 0 ? 0 : anchor(link, chapters[idx].face, 0, 0)[1];
       const travel = idx < 0 ? 0 : Math.max(0, chapters[idx].lock.offsetHeight - innerHeight);
       const offset = Math.min(travel, Math.max(0, delta - innerHeight * 0.45));
       window.scrollTo({ top: top + offset, behavior: "instant" });
@@ -87,10 +172,12 @@ function mountChapters(element: HTMLElement | null, layout: () => void) {
   }
   const observer = new ResizeObserver(measure);
   for (const { lock } of chapters) observer.observe(lock);
+  observer.observe(film);
+  window.addEventListener("resize", measure);
   query.addEventListener("change", mode);
   root.addEventListener("focusin", reveal);
   mode();
-  // The initial native jump can precede hydration and the final card heights.
+  // The initial native jump can precede hydration and the final chapter heights.
   // Restore only a direct fragment visit, without intercepting manual scroll.
   const target = location.hash === "#contact" || location.hash === "#selected"
     ? document.getElementById(location.hash.slice(1))
@@ -116,6 +203,8 @@ function mountChapters(element: HTMLElement | null, layout: () => void) {
       query.removeEventListener("change", mode);
       root.removeEventListener("focusin", reveal);
       root.removeAttribute("data-depth");
+      window.removeEventListener("resize", measure);
+      passage.dispose();
       observer.disconnect();
     },
   };
@@ -124,13 +213,16 @@ function mountChapters(element: HTMLElement | null, layout: () => void) {
 export default function StudioMotion() {
   const pathname = usePathname();
   const cursor = useRef<HTMLSpanElement>(null);
+  const surface = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const dot = cursor.current;
     if (!dot) return;
     const less = matchMedia("(prefers-reduced-motion: reduce)");
     const fine = matchMedia("(hover: hover) and (pointer: fine)");
-    const layers = Array.from(document.querySelectorAll<HTMLElement>("[data-float]"));
+    const layers = Array.from(document.querySelectorAll<HTMLElement>("[data-float]")).filter(
+      (layer) => !layer.closest(".story"),
+    );
     const header = document.querySelector<HTMLElement>(".site-header");
     const prologue = document.querySelector<HTMLElement>(".prologue");
     let raf = 0;
@@ -141,7 +233,8 @@ export default function StudioMotion() {
       targetY = -100;
     let needLayout = true;
     let hovering = false;
-    const story = mountChapters(document.querySelector<HTMLElement>(".story"), layout);
+    const root = document.querySelector<HTMLElement>(".story");
+    const story = root && surface.current ? mountChapters(root, surface.current, layout) : null;
     function paint() {
       raf = 0;
       if (needLayout) {
@@ -227,5 +320,12 @@ export default function StudioMotion() {
     };
   }, [pathname]);
 
-  return <span className="pointer" ref={cursor} aria-hidden="true" />;
+  return (
+    <>
+      <div className="passage" ref={surface} aria-hidden="true" hidden>
+        <canvas />
+      </div>
+      <span className="pointer" ref={cursor} aria-hidden="true" />
+    </>
+  );
 }

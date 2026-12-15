@@ -1170,7 +1170,7 @@ async function storyTurns(width, height, lang) {
     )));
   };
   const tag = lang + "-" + width;
-  await check("stacking and reverse scroll " + tag, async () => {
+  await check("optical passages and reverse scroll " + tag, async () => {
     await open(page, root);
     await page.waitForSelector(".story[data-depth]");
     await page.waitForFunction(() => document.querySelector("video").currentTime > 0.08);
@@ -1215,7 +1215,12 @@ async function storyTurns(width, height, lang) {
         const back = i === 0 ? document.querySelector(".film") :
           pages[i - 1].querySelector(".chapter-lock");
         const front = pages[i].querySelector(".chapter-face");
-        const target = document.elementFromPoint(innerWidth / 2, innerHeight * 0.78);
+        const target = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
+        const gate = document.querySelector(".passage");
+        const lens = gate.style;
+        const incoming = front.parentElement;
+        const outgoing = i > 0 ? back.firstElementChild : back.querySelector(".cinema");
+        const matrix = new DOMMatrixReadOnly(getComputedStyle(outgoing).transform);
         const rect = back.getBoundingClientRect();
         const style = getComputedStyle(i ? back.firstElementChild : back);
         return {
@@ -1223,28 +1228,41 @@ async function storyTurns(width, height, lang) {
           bottom: Math.round(rect.bottom),
           front: Math.round(front.getBoundingClientRect().top),
           topPage: target?.closest(".chapter")?.id,
-          fold: +(style.getPropertyValue("--fold") || 0),
+          departure: +style.getPropertyValue("--departure"),
+          scale: +Math.hypot(matrix.a, matrix.b).toFixed(3),
+          optics: gate.hidden ? "off" : gate.dataset.optics,
+          scene: gate.dataset.scene,
+          aperture: parseFloat(lens.getPropertyValue("--r")),
+          focus: [parseFloat(lens.getPropertyValue("--x")), parseFloat(lens.getPropertyValue("--y"))].map(Math.round),
+          clip: getComputedStyle(incoming).clipPath.startsWith("ellipse"),
           overflow: document.documentElement.scrollWidth - innerWidth,
         };
       }, i);
     for (const [i, [id, y]] of steps.entries()) {
       await moveTo(y - height * 0.72);
       const first = await readPose(i);
+      if (capture && lang === "ja") await view(page, frame + id + "-in", false, true, 920);
       await moveTo(y - height * 0.46);
       const middle = await readPose(i);
       if (capture) await view(page, frame + id + "-half", false, true, 940);
       await moveTo(y - height * 0.24);
       const late = await readPose(i);
+      if (capture && lang === "ja") await view(page, frame + id + "-out", false, true, 920);
       await moveTo(y - height * 0.46);
       const reverse = await readPose(i);
       assert.deepEqual(reverse, middle, "Position differs going up, " + id);
-      assert.equal(middle.topPage, id, "Card did not cover previous " + id);
+      assert.equal(middle.topPage, id, "No next page through lens " + id + JSON.stringify(middle));
+      assert.ok(middle.clip && middle.optics !== "off" && middle.scene === String(i), "Missing lens " + id);
+      assert.ok(first.aperture < middle.aperture && middle.aperture < late.aperture, "No forward travel " + id);
+      assert.ok(first.scale < middle.scale && middle.scale > 2, "No live camera move " + id);
+      assert.ok(Math.abs(middle.focus[0] - width * 0.5) < width * .08, "Lens not centered");
+      assert.ok(Math.abs(middle.focus[1] - height * 0.5) < height * .08, "Lens not centered");
       assert.equal(middle.overflow, 0);
       if (i > 0) {
-        assert.ok(Math.abs(first.bottom - late.bottom) < 3, "Previous card not held " + id);
-        assert.ok(first.fold < middle.fold && middle.fold < late.fold, "Depth " + id);
+        assert.ok(Math.abs(first.bottom - late.bottom) < 3, "Previous camera not held " + id);
+        assert.ok(first.departure < middle.departure && middle.departure < late.departure, "Depth " + id);
       }
-      marks.push([id, first.bottom, middle.front, late.bottom, middle.fold]);
+      marks.push([id, middle.optics, [first, middle, late].map((m) => Math.round(m.aperture)), middle.scale]);
       await moveTo(y);
       if (capture) await view(page, frame + id, false, lang === "ja", 940);
     }
@@ -1274,6 +1292,8 @@ async function storyTurns(width, height, lang) {
     await ready(page);
     await page.goBack();
     await page.waitForURL(base + root + "#contact");
+    await page.locator("#contact .brief li").first().waitFor();
+    await page.waitForSelector(".story[data-depth]");
     await ready(page);
     assert.equal(await page.locator("#contact .brief li").count(), 5);
     const visible = () => page.waitForFunction(() => {
@@ -1286,6 +1306,7 @@ async function storyTurns(width, height, lang) {
     assert.equal(await switcher.getAttribute("href"), alt + "#contact");
     await switcher.click();
     await page.waitForURL(base + alt + "#contact");
+    await page.waitForFunction((lang) => document.documentElement.lang === lang, alt.slice(1));
     await ready(page);
     await page.waitForSelector(".story[data-depth]");
     await visible();

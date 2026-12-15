@@ -459,15 +459,13 @@ svg {
   width: var(--film-width);
   aspect-ratio: 1586/992;
   background: var(--night) url("/optics/wide.webp") center/cover no-repeat;
-  transform-origin: 69.5% 45%;
+  transform-origin: 69.5% 44.7%;
   will-change: transform;
   pointer-events: none;
   transform: translate3d(
-      calc(-1px * var(--look-x) - 6% * var(--approach)),
-      calc(-1px * var(--look-y) - 2% * var(--approach)),
-      0
-    )
-    scale(calc(1.002 + 0.475 * var(--approach)));
+      calc(-1px * var(--look-x) + var(--target-x, 0px)),
+      calc(-1px * var(--look-y) + var(--target-y, 0px)), 0
+    ) rotate(var(--roll, 0deg)) scale(var(--scale, 1.002));
 }
 .cinema video {
   width: 100%;
@@ -487,26 +485,16 @@ svg {
 }
 .aperture {
   position: absolute;
-  left: 58.5%;
-  top: 19.1%;
-  width: 22%;
-  height: 51.3%;
-  transform: skewX(-7.5deg);
-  border-radius: 50%;
-  overflow: hidden;
+  left: 69.5%;
+  top: 44.7%;
+  translate: -50% -50%;
+  width: 28%;
+  aspect-ratio: 1;
   opacity: var(--peek);
-  box-shadow:
-    inset 0 0 29px #001e4da8,
-    0 0 19px #71adfc52;
-  mask-image: radial-gradient(ellipse closest-side, #000 91%, #000b 97%, transparent);
-}
-.aperture::before {
-  content: "";
-  position: absolute;
-  inset: -4%;
-  background: url("/optics/car.webp") 47% center/cover;
-  transform: skewX(7.5deg) scale(calc(1.15 - 0.13 * var(--peek)))
-    translateX(calc((1 - var(--peek)) * 12%));
+  background: radial-gradient(ellipse, #cdeaff 0%, #90c5ff 1%, #0457e969 7%,
+    #084eff3d 17%, transparent 62%);
+  mix-blend-mode: screen;
+  transform: scale(calc(0.21 + var(--iris, 0) * 0.79));
 }
 .film::before,
 .film::after {
@@ -1664,22 +1652,14 @@ main {
     right: 0;
     width: 100vw;
     aspect-ratio: 506/1024;
-    transform-origin: 63% 68%;
+    transform-origin: 65.9% 68.4%;
     background: #02162d url("/optics/tall.webp") center/cover;
-    transform: translate3d(
-        calc(-2px * var(--look-x) - 5% * var(--approach)),
-        calc(-2px * var(--look-y) - 9% * var(--approach)),
-        0
-      )
-      scale(calc(1.001 + 0.36 * var(--approach)));
     mask-image: linear-gradient(transparent, #000 28%);
   }
   .aperture {
-    left: 45.2%;
-    top: 54.16%;
-    width: 41.4%;
-    height: 28.5%;
-    transform: skewX(-13deg);
+    left: 65.9%;
+    top: 68.4%;
+    width: 46%;
   }
   .sapphire {
     left: 61.95%;
@@ -2463,10 +2443,11 @@ main {
 }
 
 /* The composition is usable in document flow. JS adds only the extra holding
-   distance for a page turn. All chapters keep their intrinsic content height. */
+   distance for each camera move. All chapters keep their intrinsic content height. */
 .story {
   --pin-distance: 100svh;
-  --lip: clamp(20px, 3.1vw, 56px);
+  --hold: 21svh;
+  overflow: clip;
   background: var(--night);
   isolation: isolate;
 }
@@ -2484,6 +2465,15 @@ main {
   overflow: clip;
   isolation: isolate;
 }
+.landing {
+  position: absolute;
+  inset: 0 auto auto 0;
+  outline: none;
+}
+.landing:focus {
+  outline: none;
+}
+.landing,
 .chapter-contact {
   scroll-margin-top: calc(-1 * var(--header) - 24px);
 }
@@ -2590,14 +2580,6 @@ main {
   box-shadow: 0 0 22px 2px #067fff60, 0 0 70px #065cff55;
   opacity: calc(2.45 * var(--spark));
 }
-.aperture::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(119deg, transparent 28%, #ebfaffaa 44%, transparent 50%);
-  transform: translateX(calc(-92% + 226% * var(--iris, 0)));
-  mix-blend-mode: screen;
-}
 .film-tools {
   opacity: calc(1 - var(--cover, 0));
 }
@@ -2607,13 +2589,17 @@ main {
 @media (prefers-reduced-motion: no-preference) and (min-height: 601px) {
   .story[data-depth] > .prologue:not([data-fallback="true"]) {
     --reading: min(70svh, 48vw);
-    height: calc(var(--stage) + var(--reading) + var(--pin-distance));
+    height: calc(max(100svh, var(--stage)) + var(--reading) + var(--pin-distance));
     margin-bottom: calc(-1 * var(--pin-distance));
+  }
+  .story[data-depth] .prologue:not([data-fallback="true"]) .film {
+    min-height: 100svh;
   }
   .story[data-depth] .daylight {
     isolation: isolate;
     background: transparent;
-    overflow: clip;
+    overflow: visible;
+    pointer-events: none;
   }
   .story[data-depth] .chapter:not(:last-child) {
     margin-bottom: calc(-1 * var(--pin-distance));
@@ -2621,13 +2607,13 @@ main {
   .story[data-depth] .chapter:not(:last-child)::after {
     content: "";
     display: block;
-    height: var(--pin-distance);
+    height: calc(var(--pin-distance) + var(--hold));
     pointer-events: none;
   }
   .story[data-depth] .chapter-lock {
     position: sticky;
     top: var(--pin, 0);
-    perspective: 2200px;
+    overflow: clip;
     pointer-events: none;
   }
   .story[data-depth] .chapter-contact .chapter-lock {
@@ -2635,15 +2621,9 @@ main {
     top: 0;
   }
   .story[data-depth] .chapter-face {
-    --lip-radius: calc(var(--lip) * var(--lift, 0));
     pointer-events: auto;
     min-height: 100svh;
-    border-radius: var(--lip-radius) var(--lip-radius) 0 0;
-    box-shadow: 0 -1px 1px #ffffffdd, 0 -1.1vw 3.6vw -0.55vw #06173536;
-    transform-origin: 50% 0;
-    transform: translate3d(0, calc(-1.1svh * var(--fold, 0)), 0)
-      rotateX(calc(-4deg * var(--fold, 0)))
-      scale(calc(1 - 0.075 * var(--fold, 0)));
+    backface-visibility: hidden;
   }
   .story[data-depth] .chapter:not(:last-child) .chapter-face::after {
     content: "";
@@ -2651,28 +2631,20 @@ main {
     z-index: 3;
     inset: 0;
     pointer-events: none;
-    background: linear-gradient(160deg, #03153287 3%, #0415349c 62%, #011128bd 95%);
-    opacity: calc(var(--fold, 0) * 0.88);
+    background: #041b45;
+    opacity: calc(var(--departure, 0) * 0.33);
   }
   .story[data-depth] .chapter-work .chapter-face {
-    border-radius: 0;
-    box-shadow: none;
     display: flex;
     flex-direction: column;
-    --shutter: calc((1 - var(--settle, 1)) * 13.6vw);
-    mask-image: linear-gradient(
-      179deg,
-      transparent calc(var(--shutter) + 0.25vw),
-      #000 calc(var(--shutter) + 5.65vw)
-    );
-    background: linear-gradient(transparent 0, #092144 6vw, #f5f7fc 17.4vw);
+    background: linear-gradient(#092144, #f5f7fc 17.4vw);
   }
   .story[data-depth] .chapter-work .chapter-face::before {
     display: none;
   }
   .story[data-depth] .bridge {
     flex: none;
-    mask-image: linear-gradient(transparent, #000 16%, #000 66%, transparent 100%);
+    mask-image: linear-gradient(#000 66%, transparent 100%);
   }
   .story[data-depth] .chapter-work .home-work {
     flex: none;
@@ -2689,22 +2661,6 @@ main {
   .story[data-depth] .home-services,
   .story[data-depth] .home-guide {
     padding-block: 0;
-  }
-  .story[data-depth] .home-services .arch,
-  .story[data-depth] .home-sheet .paperweight {
-    transform: translate3d(0, calc(-6svh * var(--lift, 0)), 0)
-      scale(calc(1 + var(--lift, 0) * 0.078));
-  }
-  .story[data-depth] .home-services .arch {
-    transform-origin: 65% 70%;
-  }
-  .story[data-depth] .home-guide .prisms {
-    transform-origin: 35% 65%;
-    transform: translate3d(0, calc(-1.1svh * var(--lift, 0)), 0)
-      scale(calc(1 + var(--lift, 0) * 0.034));
-  }
-  .story[data-depth] .home-sheet .paperweight {
-    transform-origin: 82% 55%;
   }
   .story[data-depth] .chapter-contact .chapter-face {
     padding-top: max(calc(var(--header) + 20px), 6vw);
@@ -2750,8 +2706,50 @@ main {
 .story[data-depth] .cinema {
   opacity: calc(1 - var(--veil, 0));
 }
-@media (max-width: 700px), (max-width: 960px) and (orientation: portrait) {
-  .story[data-depth] .chapter-work .chapter-face {
-    --shutter: calc((1 - var(--settle, 1)) * 18.4vw);
-  }
+
+.passage {
+  position: fixed;
+  inset: 0;
+  isolation: isolate;
+  z-index: 10;
+  pointer-events: none;
+  overflow: clip;
+  contain: strict;
+}
+.passage canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.passage[data-optics="light"] canvas {
+  display: none;
+}
+.passage[data-optics="light"]::before {
+  content: "";
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  width: calc(var(--edge) * 2);
+  height: calc(var(--edge) * 2);
+  translate: -50% -50%;
+  scale: var(--ratio) 1;
+  opacity: var(--gate);
+  border-radius: 50%;
+  background:
+    radial-gradient(circle closest-side,
+      transparent var(--r), #8ccaff99 calc(var(--r) + 0.6vmin),
+      #224cd86e calc(var(--r) + 4vmin), transparent calc(var(--r) + 10vmin)),
+    repeating-radial-gradient(circle closest-side,
+      #6a9ad73d 0, transparent 1.3%, #cce4ff52 1.65%, transparent 1.86%, #030c412e 3.2%),
+    conic-gradient(from var(--phase), #061831, #a0c1ef 8%, #edf7ff 12%, #0d4386 18%,
+      #132b4d 37%, #6388b8 49%, #f7fdff 54%, #365296 63%, #04112e 74%,
+      #2966dd 82%, #d8eeff 85%, #273849 91%, #061831);
+  mask-image: radial-gradient(circle closest-side, transparent calc(var(--r) - 1px),
+    #000 calc(var(--r) + 1px), #000 73%, transparent 100%);
+}
+.passage[data-optics="light"]:is([data-scene="1"], [data-scene="2"])::before {
+  filter: brightness(1.32) saturate(0.62);
+}
+@media (prefers-reduced-motion: reduce) {
+  .passage { display: none; }
 }

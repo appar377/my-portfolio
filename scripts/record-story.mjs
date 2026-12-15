@@ -77,17 +77,17 @@ async function capture(width, height) {
     });
     await video.play();
     await pause(12350);
-    await glide(ys[0], 3250);
+    await glide(ys[0], 4450);
     await pause(950);
     for (const y of ys.slice(1)) {
-      await glide(y, 1750);
+      await glide(y, 2960);
       await pause(900);
     }
     await glide(end, 1450);
     await pause(1000);
-    await glide(ys[2], 2450);
+    await glide(ys[2], 3200);
     await pause(600);
-    await glide(ys[3], 1400);
+    await glide(ys[3], 2420);
     await pause(700);
     return { ys, end, at: scrollY };
   });
@@ -114,7 +114,7 @@ async function capture(width, height) {
   ], { encoding: "utf8" })).streams[0];
   assert.equal(info.width, width);
   assert.equal(info.height, height);
-  assert.ok(Number(info.duration) >= 29 && Number(info.duration) <= 46);
+  assert.ok(Number(info.duration) >= 36 && Number(info.duration) <= 55);
   console.log("RECORD", out, frames.length, info.width, info.height, info.duration);
   return { out, uniqueFrames: frames.length, info, windows };
 }

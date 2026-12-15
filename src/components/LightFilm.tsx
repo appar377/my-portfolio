@@ -40,9 +40,6 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
     let depthTravel = 0;
     let revealed = 0;
     let depart = 0;
-    let landingX = 0,
-      landingY = 0,
-      landingSize = 1;
     let x = 0,
       y = 0,
       mouseX = 0,
@@ -50,7 +47,6 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
     let dirty = true;
     const filmBox = root.firstElementChild as HTMLElement;
     const work = root.nextElementSibling?.querySelector<HTMLElement>(".chapter-work");
-    const rail = work?.querySelector<HTMLElement>(".bridge");
 
     const draw = () => {
       request = 0;
@@ -61,65 +57,39 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
         dirty = false;
         const bounds = root.getBoundingClientRect();
         const height = filmBox.offsetHeight;
-        // The first card shares part of the film's pinning distance. Keep its
-        // actual leading edge in view coordinates so a resize or a tall mobile
-        // viewport never sends the sphere to an assumed fixed Y coordinate.
         const overlap = Math.max(0, -parseFloat(getComputedStyle(root).marginBottom));
-        const extra = bounds.height - height - overlap;
-        const anchored = !quiet && extra > 1;
-        const approach = anchored ? clamp(-bounds.top / extra) : 0;
+        const extra = bounds.height - height;
+        const anchored = !quiet && extra > 1 && overlap > 0;
+        // First aim through the hole in the fluttering ring. The work section
+        // then comes into view on the far side, through the same point.
+        const aim = anchored ? ease(-bounds.top / Math.max(1, bounds.height - overlap * 2)) : 0;
         const face = work?.getBoundingClientRect();
-        revealed = anchored && overlap > 0 && face ? clamp(1 - face.top / overlap) : 0;
-        scroll = anchored ? approach : 0;
-        const portal = ease((scroll - 0.4) / 0.6);
-        // Move from the free orbit to a purposeful dive through the aperture.
-        orbitWeight = 1 - ease((scroll - 0.04) / 0.74);
-        depthTravel = ease((scroll - 0.08) / 0.78);
-        const pinning = anchored && overlap > 0;
-        const arrival = portrait.matches ? 0.265 : 0.34;
-        // The next film plate has its own photographed sphere. Hide that
-        // part of the plate until the moving mesh reaches the same point.
-        const settle = pinning ? ease((revealed - arrival) / 0.12) : 1;
-        work?.style.setProperty("--settle", settle.toFixed(4));
-        depart = pinning
-          ? ease(revealed / arrival)
-          : anchored ? ease((scroll - 0.79) / 0.21) : 0;
-        if (depart > 0 && rail) {
-          const camera = ball.parentElement!;
-          const port = portrait.matches;
-          const scale = port ? 1.361 : 1.477;
-          const box = camera.offsetWidth * scale;
-          const size = camera.offsetHeight * scale;
-          const bridgeWidth = rail.offsetWidth;
-          const targetX = rail.offsetLeft + bridgeWidth * 0.532;
-          const targetY =
-            (face?.top ?? height) - filmBox.getBoundingClientRect().top + bridgeWidth * 0.077;
-          const originX = port ? 0.63 : 0.695;
-          const originY = port ? 0.68 : 0.45;
-          const left =
-            camera.offsetLeft + (camera.offsetWidth - box) * originX -
-            camera.offsetWidth * (port ? 0.05 : 0.06);
-          const top =
-            camera.offsetTop + (camera.offsetHeight - size) * originY -
-            camera.offsetHeight * (port ? 0.09 : 0.02);
-          const diameter = box * (port ? 0.1644 : 0.0732);
-          landingX = ((targetX - left - box * (port ? 0.6195 : 0.6948)) / diameter) * 100 - 50;
-          landingY = ((targetY - top - size * (port ? 0.6391 : 0.3739)) / diameter) * 100 - 50;
-          landingSize = (bridgeWidth * 0.069) / diameter;
-        }
-        root.style.setProperty("--cover", ease(revealed / 0.58).toFixed(4));
-        root.style.setProperty("--iris", portal.toFixed(4));
-        root.style.setProperty("--depart", (pinning ? settle : depart).toFixed(4));
-        root.style.setProperty("--veil", ease((revealed - 0.51) / 0.43).toFixed(4));
-        const near = ease(scroll / 0.93);
-        const peek = ease((scroll - 0.1) / 0.56);
-        root.style.setProperty("--approach", near.toFixed(4));
-        root.style.setProperty("--peek", peek.toFixed(4));
-        root.style.setProperty("--turn", ease((scroll - 0.47) / 0.35).toFixed(4));
-        root.style.setProperty("--dissolve", ease((scroll - 0.34) / 0.18).toFixed(4));
-        root.style.setProperty("--bend", (Math.sin(scroll * Math.PI) * 0.94).toFixed(4));
-        root.style.setProperty("--wash", ease((scroll - 0.62) / 0.38).toFixed(4));
-        root.dataset.entered = String(scroll > 0.5);
+        revealed = anchored && face ? clamp(1 - face.top / overlap) : 0;
+        scroll = anchored ? clamp(-bounds.top / extra) : 0;
+        const camera = ball.parentElement!;
+        const port = portrait.matches;
+        const originX = port ? 0.659 : 0.695;
+        const originY = port ? 0.684 : 0.447;
+        const targetX = filmBox.offsetWidth * 0.5 - camera.offsetLeft - camera.offsetWidth * originX;
+        const targetY = innerHeight * 0.5 - camera.offsetTop - camera.offsetHeight * originY;
+        const zoom = 1.002 + (port ? 0.57 : 0.69) * aim + 3.85 * ease(revealed / 0.53) ** 1.8;
+        camera.style.setProperty("--target-x", (targetX * aim).toFixed(2) + "px");
+        camera.style.setProperty("--target-y", (targetY * aim).toFixed(2) + "px");
+        camera.style.setProperty("--scale", zoom.toFixed(5));
+        camera.style.setProperty("--roll", ((port ? 7 : 5) * aim - 18 * ease(revealed / 0.57)).toFixed(3) + "deg");
+        orbitWeight = 1 - ease((aim - 0.08) / 0.9);
+        depthTravel = ease(aim);
+        depart = ease((aim + revealed * 4 - 0.68) / 0.86);
+        root.style.setProperty("--cover", ease((revealed - 0.16) / 0.23).toFixed(4));
+        root.style.setProperty("--iris", ease((aim - 0.2) / 0.8).toFixed(4));
+        root.style.setProperty("--depart", depart.toFixed(4));
+        root.style.setProperty("--veil", ease((revealed - 0.36) / 0.13).toFixed(4));
+        root.style.setProperty("--approach", aim.toFixed(4));
+        root.style.setProperty("--peek", (ease((aim - 0.16) / 0.5) * (1-ease(revealed / 0.34))).toFixed(4));
+        root.style.setProperty("--turn", ease((aim - 0.32) / 0.61).toFixed(4));
+        root.style.setProperty("--dissolve", ease((aim - 0.11) / 0.4).toFixed(4));
+        root.style.setProperty("--bend", (Math.sin(aim * Math.PI) * 0.94).toFixed(4));
+        root.dataset.entered = String(aim > 0.43);
       }
       const t = quiet ? 0 : (video.currentTime % 12) / 12;
       const index = Math.floor(t * 120) % 120;
@@ -151,16 +121,14 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
         camera.style.setProperty("--dolly", ((push * 0.061 + near * 0.075) * weight).toFixed(5));
         camera.style.setProperty("--pan", pan.toFixed(4));
         camera.style.setProperty("--spark", (near * weight).toFixed(4));
-        const drift = 1 - depart;
         const shiftX =
-          (values[0] * 48 * weight - travel * 112 + x * 19 * weight) * drift +
-          landingX * depart -
-          Math.sin(depart * Math.PI) * 38;
+          values[0] * 48 * weight + x * 19 * weight - travel * (portrait.matches ? 26 : 50) -
+          Math.sin(travel * Math.PI) * 36;
         const shiftY =
-          (values[1] * 48 * weight + travel * 62 + y * 17 * weight) * drift + landingY * depart;
-        const z =
-          (1 + (focalScale - 1) * weight + Math.sin(travel * Math.PI) * 0.49 + travel * 0.14) *
-            drift + landingSize * depart;
+          values[1] * 48 * weight + y * 17 * weight + travel * (portrait.matches ? 6 : 12) +
+          Math.sin(travel * Math.PI) * 68;
+        const z = (1 + (focalScale - 1) * weight + Math.sin(travel * Math.PI) * 0.48) *
+          (1 - 0.55 * travel) * (1 - 0.99 * depart);
         ball.style.transform = `translate3d(${shiftX.toFixed(2)}%,${shiftY.toFixed(2)}%,0) scale(${z.toFixed(4)})`;
         ball.style.backgroundPosition = `${((index % 10) / 9) * 100}% ${(Math.floor(index / 10) / 11) * 100}%`;
         previous = scroll + revealed;
@@ -229,7 +197,7 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
       if (lastPreference !== reduced.matches) loadSource();
       else onScroll();
     });
-    observe.observe(root);
+    observe.observe(filmBox);
     resize.observe(root);
     if (work) resize.observe(work);
     window.addEventListener("resize", onScroll);
