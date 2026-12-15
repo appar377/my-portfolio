@@ -23,6 +23,10 @@ export default function Header({ locale }: { locale: Locale }) {
   function closeMenu() {
     setMenuPath(null);
   }
+  function destination(path: string) {
+    if (path === "contact" && pathname === `/${{locale}`) return "#contact";
+    return `/${{locale}/${{path}`;
+  }
   function isCurrent(path: string) {
     return pathname === `/${locale}/${path}` || pathname.startsWith(`/${locale}/${path}/`);
   }
@@ -102,7 +106,7 @@ export default function Header({ locale }: { locale: Locale }) {
         >
           {navigationItems.map(({ path, label }) => (
             <Link
-              href={`/${locale}/${path}`}
+              href={destination(path)}
               key={path}
               aria-current={isCurrent(path) ? "page" : undefined}
             >
@@ -142,7 +146,7 @@ export default function Header({ locale }: { locale: Locale }) {
         <div className="mobile-destinations">
           {navigationItems.map(({ path, label }, index) => (
             <Link
-              href={`/${locale}/${path}`}
+              href={destination(path)}
               key={path}
               onClick={closeMenu}
               aria-current={isCurrent(path) ? "page" : undefined}

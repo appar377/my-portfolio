@@ -26,9 +26,7 @@ export default function Worksheet({ locale, home = false }: { locale: Locale; ho
             <p className="kicker">{ja ? "お問い合わせ" : "Contact"}</p>
           )}
           <Title>
-            {home ? (
-              <EndMark>{c.sheetTitle}</EndMark>
-            ) : ja ? (
+            {ja ? (
               <>
                 まず、困っている
                 <br />
@@ -55,6 +53,30 @@ export default function Worksheet({ locale, home = false }: { locale: Locale; ho
           </p>
           <EnquiryMemo locale={locale} prompts={c.prompts} actions={c.actions} />
         </div>
+      </div>
+    </section>
+  );
+}
+
+export function ProjectBrief({ locale }: { locale: Locale }) {
+  const c = copy[locale];
+  return (
+    <section className="page-width brief" id="worksheet">
+      <div>
+        <h2>{c.sheetName}</h2>
+        <p>{c.sheetLead}</p>
+        <p className="small">{c.privacy}</p>
+      </div>
+      <div>
+        <ol>
+          {c.prompts.map((line, i) => (
+            <li key={line}>
+              <span aria-hidden="true">0{i + 1}</span>
+              {line}
+            </li>
+          ))}
+        </ol>
+        <p className="small">{c.example}</p>
       </div>
     </section>
   );

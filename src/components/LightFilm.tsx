@@ -36,6 +36,9 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
     let lastPreference = reduced.matches;
     let lastFrame = -1;
     let scroll = 0;
+    let orbitWeight = 1;
+    let depthTravel = 0;
+    let revealed = 0;
     let depart = 0;
     let landingX = 0,
       landingY = 0,
@@ -45,6 +48,9 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
       mouseX = 0,
       mouseY = 0;
     let dirty = true;
+    const filmBox = root.firstElementChild as HTMLElement;
+    const work = root.nextElementSibling?.querySelector<HTMLElement>(".chapter-work");
+    const rail = work?.querySelector<HTMLElement>(".bridge");
 
     const draw = () => {
       request = 0;
@@ -54,41 +60,51 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
       if (dirty) {
         dirty = false;
         const bounds = root.getBoundingClientRect();
-        const extra = bounds.height - (root.firstElementChild as HTMLElement).offsetHeight;
+        const height = filmBox.offsetHeight;
+        // The first card shares part of the film's pinning distance. Keep its
+        // actual leading edge in view coordinates so a resize or a tall mobile
+        // viewport never sends the sphere to an assumed fixed Y coordinate.
+        const overlap = Math.max(0, -parseFloat(getComputedStyle(root).marginBottom));
+        const extra = bounds.height - height - overlap;
         const anchored = !quiet && extra > 1;
-        scroll = anchored ? clamp(-bounds.top / extra) : 0;
-        // The camera is stationary at the end of the zoom. Fly the sphere
-        // towards the exact start of the glass rail on the following spread.
-        depart = anchored ? ease((scroll - 0.79) / 0.21) : 0;
-        if (depart > 0) {
+        const approach = anchored ? clamp(-bounds.top / extra) : 0;
+        const face = work?.getBoundingClientRect();
+        revealed = anchored && overlap > 0 && face ? clamp(1 - face.top / overlap) : 0;
+        scroll = anchored ? approach : 0;
+        const portal = ease((scroll - 0.4) / 0.6);
+        // Move from the free orbit to a purposeful dive through the aperture.
+        orbitWeight = 1 - ease((scroll - 0.04) / 0.74);
+        depthTravel = ease((scroll - 0.08) / 0.78);
+        depart = anchored
+          ? overlap > 0
+            ? ease(revealed / 0.49)
+            : ease((scroll - 0.79) / 0.21)
+          : 0;
+        if (depart > 0 && rail) {
           const camera = ball.parentElement!;
-          const portraitFilm = portrait.matches;
-          const scale = portraitFilm ? 1.361 : 1.477;
+          const port = portrait.matches;
+          const scale = port ? 1.361 : 1.477;
           const box = camera.offsetWidth * scale;
-          const height = camera.offsetHeight * scale;
-          const edge = portraitFilm && innerWidth <= 960 ? 1.35 : 1;
-          const railX = (edge === 1 ? 0.532 : 0.5682) * bounds.width;
-          const railY =
-            (root.firstElementChild as HTMLElement).offsetHeight + bounds.width * edge * 0.074;
-          const originX = portraitFilm ? 0.63 : 0.695;
-          const originY = portraitFilm ? 0.68 : 0.45;
+          const size = camera.offsetHeight * scale;
+          const bridgeWidth = rail.offsetWidth;
+          const targetX = rail.offsetLeft + bridgeWidth * 0.532;
+          const targetY =
+            (face?.top ?? height) - filmBox.getBoundingClientRect().top + bridgeWidth * 0.077;
+          const originX = port ? 0.63 : 0.695;
+          const originY = port ? 0.68 : 0.45;
           const left =
-            camera.offsetLeft +
-            camera.offsetWidth * originX -
-            box * originX -
-            camera.offsetWidth * (portraitFilm ? 0.05 : 0.06);
+            camera.offsetLeft + (camera.offsetWidth - box) * originX -
+            camera.offsetWidth * (port ? 0.05 : 0.06);
           const top =
-            camera.offsetTop +
-            camera.offsetHeight * originY -
-            height * originY -
-            camera.offsetHeight * (portraitFilm ? 0.09 : 0.02);
-          const diameter = box * (portraitFilm ? 0.1644 : 0.0732);
-          landingX =
-            ((railX - left - box * (portraitFilm ? 0.6195 : 0.6948)) / diameter) * 100 - 50;
-          landingY =
-            ((railY - top - height * (portraitFilm ? 0.6391 : 0.3739)) / diameter) * 100 - 50;
-          landingSize = (bounds.width * edge * 0.069) / diameter;
+            camera.offsetTop + (camera.offsetHeight - size) * originY -
+            camera.offsetHeight * (port ? 0.09 : 0.02);
+          const diameter = box * (port ? 0.1644 : 0.0732);
+          landingX = ((targetX - left - box * (port ? 0.6195 : 0.6948)) / diameter) * 100 - 50;
+          landingY = ((targetY - top - size * (port ? 0.6391 : 0.3739)) / diameter) * 100 - 50;
+          landingSize = (bridgeWidth * 0.069) / diameter;
         }
+        root.style.setProperty("--cover", ease(revealed / 0.58).toFixed(4));
+        root.style.setProperty("--iris", portal.toFixed(4));
         root.style.setProperty("--depart", depart.toFixed(4));
         const near = ease(scroll / 0.93);
         const peek = ease((scroll - 0.1) / 0.56);
@@ -105,7 +121,7 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
       const delta = Math.abs(mouseX - x) + Math.abs(mouseY - y);
       if (
         delta > 0.001 ||
-        previous !== scroll + depart ||
+        previous !== scroll + revealed ||
         lastFrame !== index ||
         (!quiet && !video.paused)
       ) {
@@ -116,17 +132,33 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
         const sample = t * 60;
         const i = Math.floor(sample);
         const values = orbit[i].map((v, axis) => v + (orbit[i + 1][axis] - v) * (sample - i));
-        const travel = ease((scroll - 0.08) / 0.76);
+        const travel = depthTravel;
+        const weight = orbitWeight;
+        const phase = t * Math.PI * 2;
+        const push = (1 - Math.cos(phase * 2)) * 0.5;
+        const orbitDepth = values[2] / 720;
+        // Only the near pass grows large. The first and last frames have the
+        // same pose and velocity, even when the browser loops during a scroll.
+        const focalScale = 1 / (1 - orbitDepth);
+        const near = Math.max(0, orbitDepth);
+        const pan = Math.sin(phase) * weight;
+        const camera = ball.parentElement!;
+        camera.style.setProperty("--dolly", ((push * 0.061 + near * 0.075) * weight).toFixed(5));
+        camera.style.setProperty("--pan", pan.toFixed(4));
+        camera.style.setProperty("--spark", (near * weight).toFixed(4));
         const drift = 1 - depart;
         const shiftX =
-          (values[0] * 50 - travel * 125 + x * 13) * drift +
+          (values[0] * 48 * weight - travel * 112 + x * 19) * drift +
           landingX * depart -
-          Math.sin(depart * Math.PI) * 12;
-        const shiftY = (values[1] * 50 + travel * 90 + y * 11) * drift + landingY * depart;
-        const z = (1 + values[2] / 740 + travel * 0.1) * drift + landingSize * depart;
+          Math.sin(depart * Math.PI) * 38;
+        const shiftY =
+          (values[1] * 48 * weight + travel * 62 + y * 17) * drift + landingY * depart;
+        const z =
+          (1 + (focalScale - 1) * weight + Math.sin(travel * Math.PI) * 0.49 + travel * 0.14) *
+            drift + landingSize * depart;
         ball.style.transform = `translate3d(${shiftX.toFixed(2)}%,${shiftY.toFixed(2)}%,0) scale(${z.toFixed(4)})`;
         ball.style.backgroundPosition = `${((index % 10) / 9) * 100}% ${(Math.floor(index / 10) / 11) * 100}%`;
-        previous = scroll + depart;
+        previous = scroll + revealed;
         lastFrame = index;
       }
       if (meter) meter.style.transform = `scaleX(${t})`;
@@ -194,6 +226,9 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
     });
     observe.observe(root);
     resize.observe(root);
+    if (work) resize.observe(work);
+    window.addEventListener("resize", onScroll);
+    window.addEventListener("storylayout", onScroll);
     root.addEventListener("pointermove", move, { passive: true });
     root.addEventListener("pointerleave", leave);
     video.addEventListener("playing", queue);
@@ -211,6 +246,8 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
       cancelAnimationFrame(request);
       observe.disconnect();
       resize.disconnect();
+      window.removeEventListener("resize", onScroll);
+      window.removeEventListener("storylayout", onScroll);
       root.removeEventListener("pointermove", move);
       root.removeEventListener("pointerleave", leave);
       video.removeEventListener("playing", queue);

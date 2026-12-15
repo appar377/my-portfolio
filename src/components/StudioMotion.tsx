@@ -3,6 +3,97 @@
 import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
 
+// Native scroll remains the timeline. The measured chapter height includes
+// wrapped text, so small screens and zoom keep all the lower controls in reach.
+function mountChapters(root: HTMLElement | null, layout: () => void) {
+  if (!root) return null;
+  const query = matchMedia(
+    "(prefers-reduced-motion: no-preference) and (min-height: 601px) and (min-width: 701px), " +
+      "(prefers-reduced-motion: no-preference) and (min-height: 601px) and (orientation: portrait)",
+  );
+  const chapters = Array.from(root.querySelectorAll<HTMLElement>(".chapter")).map((page) => ({
+    page,
+    lock: page.querySelector<HTMLElement>(".chapter-lock")!,
+    face: page.querySelector<HTMLElement>(".chapter-face")!,
+  }));
+  const film = root.querySelector<HTMLElement>(".prologue");
+  if (!film || !chapters.length) return null;
+  let update = true;
+  let active = false;
+  let focusFrame = 0;
+  const curve = (n: number) => {
+    const t = Math.max(0, Math.min(1, n));
+    return t * t * (3 - 2 * t);
+  };
+  function measure() {
+    update = true;
+    layout();
+  }
+  function mode() {
+    active = query.matches;
+    root!.toggleAttribute("data-depth", active);
+    for (const { lock, face } of chapters) {
+      lock.style.removeProperty("--pin");
+      face.style.removeProperty("--lift");
+      face.style.removeProperty("--fold");
+    }
+    window.dispatchEvent(new Event("storylayout"));
+    measure();
+  }
+  function paint() {
+    if (!active) return;
+    // Read only untransformed page positions, then commit all visual changes.
+    const positions = chapters.map(({ page }) => page.getBoundingClientRect().top);
+    const sizes = update ? chapters.map(({ lock }) => lock.offsetHeight) : null;
+    const distance = Math.max(1, chapters[0].page.offsetHeight - chapters[0].lock.offsetHeight);
+    chapters.forEach(({ face, lock }, i) => {
+      if (sizes) lock.style.setProperty("--pin", `min(0px, 100svh - ${{sizes[i]}px)`);
+      const lift = curve(positions[i] / distance);
+      const fold = curve(1 - (positions[i + 1] ?? distance) / distance);
+      const a = lift.toFixed(4);
+      const b = fold.toFixed(4);
+      if (a !== face.style.getPropertyValue("--lift")) face.style.setProperty("--lift", a);
+      if (b !== face.style.getPropertyValue("--fold")) face.style.setProperty("--fold", b);
+    });
+    update = false;
+  }
+  // A sticky card may be physically inside the viewport but covered by its
+  // successor. A backward tab must reveal the actual focused control.
+  function reveal(event: FocusEvent) {
+    const link = event.target;
+    if (!active || !(link instanceof HTMLElement) || !link.matches(":focus-visible")) return;
+    const idx = chapters.findIndex(({ face }) => face.contains(link));
+    if (idx < 0 && !film!.contains(link)) return;
+    cancelAnimationFrame(focusFrame);
+    focusFrame = requestAnimationFrame(() => {
+      if (document.activeElement !== link) return;
+      const rect = link.getBoundingClientRect();
+      const x = rect.left + rect.width / 2;
+      const y = rect.top + rect.height / 2;
+      if (link.contains(document.elementFromPoint(x, y))) return;
+      const top = scrollY + (idx < 0 ? film! : chapters[idx].page).getBoundingClientRect().top;
+      const delta = idx < 0 ? 0 : link.getBoundingClientRect().top -
+        chapters[idx].face.getBoundingClientRect().top;
+      window.scrollTo({ top: top + Math.max(0, delta - innerHeight * 0.45), behavior: "instant" });
+    });
+  }
+  const observer = new ResizeObserver(measure);
+  for (const { lock } of chapters) observer.observe(lock);
+  query.addEventListener("change", mode);
+  root.addEventListener("focusin", reveal);
+  mode();
+  return {
+    paint,
+    release() {
+      cancelAnimationFrame(focusFrame);
+      query.removeEventListener("change", mode);
+      root!.removeEventListener("focusin", reveal);
+      root!.removeAttribute("data-depth");
+      observer.disconnect();
+    },
+  };
+}
+
 export default function StudioMotion() {
   const pathname = usePathname();
   const cursor = useRef<HTMLSpanElement>(null);
@@ -23,13 +114,15 @@ export default function StudioMotion() {
       targetY = -100;
     let needLayout = true;
     let hovering = false;
+    const story = mountChapters(document.querySelector<HTMLElement>(".story"), layout);
     function paint() {
       raf = 0;
       if (needLayout) {
         needLayout = false;
         const h = innerHeight;
         const positions = layers.map((el) => el.getBoundingClientRect());
-        const boundary = prologue?.getBoundingClientRect().bottom ?? 0;
+        const boundary = prologue?.nextElementSibling?.getBoundingClientRect().top ?? 0;
+        story?.paint();
         layers.forEach((el, i) => {
           const pos = positions[i];
           const distance = Math.min(1, Math.max(-1, (pos.top + pos.height / 2 - h / 2) / h));
@@ -94,6 +187,7 @@ export default function StudioMotion() {
     return () => {
       cancelAnimationFrame(raf);
       observer.disconnect();
+      story?.release();
       window.removeEventListener("scroll", layout);
       window.removeEventListener("resize", layout);
       window.removeEventListener("pointermove", pointer);

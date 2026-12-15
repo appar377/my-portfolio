@@ -135,7 +135,17 @@ async function checkCopy(page, path) {
   }
   if (path.endsWith("/contact")) assert.match(complete, /受付準備中|not open yet/);
 }
+// Preserve the four intentional lines in the Japanese inventory case.
+async function checkInventoryHeadline(page) {
+  const measured = await page.locator(".case-intro h1").evaluate((el) => {
+    const line = parseFloat(getComputedStyle(el).lineHeight);
+    return Math.round(el.getBoundingClientRect().height / line);
+  });
+  assert.equal(measured, 4, "Inventory case heading at " + page.viewportSize().width + "px");
+}
+
 async function verifyLayout(page, path, width, bucket) {
+  if (path === "/ja/creations/business-web-mobile") await checkInventoryHeadline(page);
   await checkCopy(page, path);
   const measurement = await page.evaluate(() => {
     const root = document.documentElement;
@@ -488,11 +498,11 @@ async function references() {
         document.querySelector(".film").offsetHeight,
     );
     for (const [key, position] of [
-      ["peek", 0.52],
-      ["turn", 0.78],
-      ["drop", 0.88],
-      ["exit", 0.995],
-      ["bridge", 1.66],
+      ["peek", 0.2],
+      ["turn", 0.33],
+      ["drop", 0.48],
+      ["exit", 0.62],
+      ["bridge", 0.82],
     ]) {
       await page.evaluate((y) => scrollTo({ top: y, behavior: "instant" }), distance * position);
       await page.waitForTimeout(220);
@@ -535,6 +545,7 @@ async function editorialComparisons() {
       });
     }
     await page.waitForTimeout(140);
+    if (name === "detail") await checkInventoryHeadline(page);
     const actual = await view(page, "spread-" + name);
     const shot = await sharp(actual).resize(width, height).png().toBuffer();
     const basePanel = await sharp(ref(mobile ? "mobile" : "artboard"))
@@ -1137,6 +1148,132 @@ async function resilience() {
   }
 }
 
+// Exercise the handoff in both directions. A still at the top of a page
+// cannot detect a non-sticky parent, an occluded link, or a jump on reversal.
+async function storyTurns(width, height, lang) {
+  const phone = width < 600;
+  const page = await browser.newPage({
+    viewport: { width, height },
+    hasTouch: phone,
+    isMobile: phone,
+    reducedMotion: "no-preference",
+    locale: lang,
+  });
+  observe(page);
+  const root = "/" + lang;
+  const moveTo = async (y) => {
+    await page.evaluate((top) => scrollTo({ top, behavior: "instant" }), y);
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() =>
+      requestAnimationFrame(() => requestAnimationFrame(() => done(true))),
+    )));
+  };
+  const tag = lang + "-" + width;
+  await check("stacking and reverse scroll " + tag, async () => {
+    await open(page, root);
+    await page.waitForSelector(".story[data-depth]");
+    await page.waitForFunction(() => document.querySelector("video").currentTime > 0.08);
+    const steps = await page.locator(".chapter").evaluateAll((list) =>
+      list.map((el) => [el.id, Math.round(scrollY + el.getBoundingClientRect().top)]),
+    );
+    assert.deepEqual(steps.map(([name]) => name), ["work", "services", "guide", "contact"]);
+    assert.equal(await page.locator("#contact .brief li").count(), 5);
+    assert.equal(await page.locator("#contact input, #contact form").count(), 0);
+    const capture = lang === "ja" && (width === 390 || width === 1440);
+    const frame = "turn-" + tag + "-";
+    const pose = () => page.locator(".sapphire").evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return [r.x, r.y, r.width].map(Math.round);
+    });
+    const seek = async (time) => {
+      await page.locator("video").evaluate(async (v, time) => {
+        v.pause();
+        const finish = new Promise((resolve) => v.addEventListener("seeked", resolve, { once: true }));
+        v.currentTime = time;
+        await finish;
+      }, time);
+      await page.waitForTimeout(90);
+    };
+    const poses = [];
+    for (const t of [0, 1.8, 5.8, 9.6, 11.999]) {
+      await seek(t);
+      poses.push(await pose());
+      if (capture && t > 0 && t < 11) await view(page, frame + t * 10, false, true, 940);
+    }
+    assert.ok(poses[1][2] > poses[0][2] * 1.4, "No foreground pass");
+    assert.ok(poses[3][2] < poses[0][2] * 0.96, "No retreat");
+    assert.ok(poses[0].every((v, i) => Math.abs(v - poses.at(-1)[i]) < 3), "Loop jump");
+    await seek(0);
+    const marks = [];
+    const readPose = async (i) =>
+      page.evaluate((i) => {
+        const pages = [...document.querySelectorAll(".chapter")];
+        const back = i === 0 ? document.querySelector(".film") :
+          pages[i - 1].querySelector(".chapter-lock");
+        const front = pages[i].querySelector(".chapter-face");
+        const target = document.elementFromPoint(innerWidth / 2, innerHeight * 0.78);
+        const rect = back.getBoundingClientRect();
+        const style = getComputedStyle(i ? back.firstElementChild : back);
+        return {
+          y: Math.round(scrollY),
+          bottom: Math.round(rect.bottom),
+          front: Math.round(front.getBoundingClientRect().top),
+          topPage: target?.closest(".chapter")?.id,
+          fold: +(style.getPropertyValue("--fold") || 0),
+          overflow: document.documentElement.scrollWidth - innerWidth,
+        };
+      }, i);
+    for (const [i, [id, y]] of steps.entries()) {
+      await moveTo(y - height * 0.72);
+      const first = await readPose(i);
+      await moveTo(y - height * 0.46);
+      const middle = await readPose(i);
+      if (capture) await view(page, frame + id + "-half", false, true, 940);
+      await moveTo(y - height * 0.24);
+      const late = await readPose(i);
+      await moveTo(y - height * 0.46);
+      const reverse = await readPose(i);
+      assert.deepEqual(reverse, middle, "Position differs going up, " + id);
+      assert.equal(middle.topPage, id, "Card did not cover previous " + id);
+      assert.equal(middle.overflow, 0);
+      if (i > 0) {
+        assert.ok(Math.abs(first.bottom - late.bottom) < 3, "Previous card not held " + id);
+        assert.ok(first.fold < middle.fold && middle.fold < late.fold, "Depth " + id);
+      }
+      marks.push([id, first.bottom, middle.front, late.bottom, middle.fold]);
+      await moveTo(y);
+      if (capture) await view(page, frame + id, false, true, 940);
+    }
+    console.log("CHAPTERS", tag, JSON.stringify({ poses, marks }));
+    await moveTo(0);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.waitForFunction(() => !document.querySelector(".story[data-depth]"));
+    assert.equal(await page.locator(".chapter-lock").first().evaluate((e) =>
+      getComputedStyle(e).position), "relative");
+  });
+  await check("home contact navigation " + tag, async () => {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await open(page, root);
+    await page.waitForSelector(".story[data-depth]");
+    const mobile = width <= 960;
+    if (mobile) await page.locator(".menu-toggle").click();
+    await page.locator((mobile ? ".mobile-nav" : ".desktop-nav") + ' a[href="#contact"]').click();
+    await page.waitForURL(base + root + "#contact");
+    await page.waitForFunction(() => {
+      const rect = document.querySelector("#contact .notice").getBoundingClientRect();
+      return rect.top >= 0 && rect.bottom <= innerHeight;
+    });
+    await page.locator("#contact a[download]").click({ trial: true });
+    await page.locator("#contact .sheet-link").click();
+    await page.waitForURL(base + root + "/contact");
+    await ready(page);
+    await page.goBack();
+    await page.waitForURL(base + root + "#contact");
+    await ready(page);
+    assert.equal(await page.locator("#contact .brief li").count(), 5);
+  });
+  await page.close();
+}
+
 try {
   await check("public static HTML, RSC and client chunks", checkPublicBuild);
   await check("reference captures", references);
@@ -1145,6 +1282,9 @@ try {
   for (const lang of ["ja", "en"]) for (const mobile of [false, true]) await journeys(lang, mobile);
   for (const mobile of [false, true]) await checkFilm(mobile);
   await resilience();
+  for (const [w, h] of widths) {
+    for (const lang of ["ja", "en"]) await storyTurns(w, h, lang);
+  }
   await fallbackChecks();
   await reviewRedirects();
   await boundaries();

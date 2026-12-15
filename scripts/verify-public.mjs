@@ -49,7 +49,7 @@ await mkdir("release-check", { recursive: true });
 
 async function assertBuild() {
   // Wait for the new page, then verify its assets against this checkout byte for byte.
-  const expected = /class="prologue"/;
+  const expected = /class="chapter chapter-contact"/;
   for (let n = 0; n < 15; n++) {
     const res = await fetch(origin + "/ja", {
       signal: AbortSignal.timeout(15000),
@@ -204,11 +204,27 @@ async function exercise(browser, lang, width, height) {
       await page.locator("video").evaluate((v) => [v.videoWidth, v.duration, v.loop, v.muted]),
       [onPhone ? 506 : 1586, 12, true, true],
     );
+    assert.equal(await page.locator(".chapter").count(), 4);
+    await page.locator(".story[data-depth]").waitFor();
+    assert.equal(await page.locator("#contact .brief li").count(), 5);
     await capture(page, name);
     await page.locator(".toggle-film").click();
     await page.waitForFunction(() => document.querySelector("video").paused);
     await page.locator(".toggle-film").click();
     await page.waitForFunction(() => !document.querySelector("video").paused);
+    if (onPhone) await page.locator(".menu-toggle").tap();
+    const nav = onPhone ? ".mobile-nav" : ".desktop-nav";
+    await page.locator(nav + ' a[href="#contact"]').click();
+    await page.waitForURL(origin + path + "#contact");
+    await page.waitForFunction(() => {
+      const r = document.querySelector("#contact .notice").getBoundingClientRect();
+      return r.top > 0 && r.bottom < innerHeight;
+    });
+    await page.locator("#contact .template-actions a").click({ trial: true });
+    await capture(page, name + "-last");
+    await page.goto(origin + path, { waitUntil: "domcontentloaded" });
+    await ready(path);
+    await page.evaluate(() => scrollTo({ top: 0, behavior: "instant" }));
     await page.locator(".film-title .line-link").click();
     await ready(path + "/creations");
     assert.equal(await page.locator(".work-list a").count(), 6);
