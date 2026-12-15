@@ -1314,6 +1314,18 @@ async function storyTurns(width, height, lang) {
       requestAnimationFrame(() => requestAnimationFrame(() => done(true))),
     )));
   };
+  // Do not let Playwright auto-scroll the link into view. Keep the exact
+  // fractional position where a reader can pause on entry or departure.
+  const inspectLink = async (selector) => page.locator(selector).evaluate((link) => {
+    const box = link.getBoundingClientRect();
+    const x = box.left + box.width / 2, y = box.top + box.height / 2;
+    const front = document.elementFromPoint(x, y);
+    let opacity = 1;
+    for (let el = link; el; el = el.parentElement) opacity *= +getComputedStyle(el).opacity;
+    return { x, y, opacity, hit: link.contains(front), blocking: front?.tagName, href: link.href };
+  });
+  const edgeLinks = [".home-work > .line-link", ".home-services .task-links a:first-child",
+    ".home-guide .line-link", "#contact .sheet-link"];
   const tag = lang + "-" + width;
   await check("optical passages and reverse scroll " + tag, async () => {
     await open(page, root);
@@ -1400,7 +1412,7 @@ async function storyTurns(width, height, lang) {
           bottom: Math.round(rect.bottom),
           front: Math.round(front.getBoundingClientRect().top),
           topPage: target?.closest(".chapter")?.id,
-          readable: +getComputedStyle(front).getPropertyValue("--arrival"),
+          readable: +getComputedStyle(front).getPropertyValue("--caption"),
           interactive: !front.hasAttribute("data-travelling"),
           departure: +style.getPropertyValue("--departure"),
           scale: +Math.hypot(matrix.a, matrix.b).toFixed(3),
@@ -1422,6 +1434,15 @@ async function storyTurns(width, height, lang) {
       await moveTo(y - height * 0.24);
       const late = await readPose(i);
       if (capture && lang === "ja") await view(page, frame + id + "-out", false, true, 920);
+      if (capture) {
+        const entering = await inspectLink(edgeLinks[i]);
+        assert.ok(entering.opacity > .79 && entering.hit, "Arrival " + id + JSON.stringify(entering));
+        if (i > 0) {
+          await moveTo(y - height * .95);
+          const leaving = await inspectLink(edgeLinks[i-1]);
+          assert.ok(leaving.opacity > .8 && leaving.hit, "Departure " + id + JSON.stringify(leaving));
+        }
+      }
       await moveTo(y - height * 0.46);
       const reverse = await readPose(i);
       assert.deepEqual(reverse, middle, "Position differs going up, " + id);
@@ -1506,6 +1527,28 @@ async function storyTurns(width, height, lang) {
     assert.equal(await page.locator("html").getAttribute("lang"), alt.slice(1));
     assert.ok(await page.locator(".chapter-contact .template-actions a").isVisible());
   });
+  if (width === 390 || width === 1440) {
+    for (const [id, ratio, selector, route] of [
+      ["services", .95, edgeLinks[0], "/creations"],
+      ["guide", .24, edgeLinks[2], "/about"],
+    ]) {
+      await check("tap during passage " + tag + " " + id, async () => {
+        await open(page, root);
+        await page.waitForSelector(".story[data-depth]");
+        await page.waitForFunction(() => document.querySelector("video").currentTime > .05);
+        const y = await page.locator("#" + id).evaluate((el) => scrollY + el.getBoundingClientRect().top);
+        await moveTo(y - height * ratio);
+        const { x, y: top, hit, opacity, href } = await inspectLink(selector);
+        assert.equal(href, base + root + route);
+        assert.ok(hit && opacity > .79, "Missing target " + selector);
+        if (phone) await page.touchscreen.tap(x, top);
+        else await page.mouse.click(x, top);
+        await page.waitForURL(href, { timeout: 5000 });
+        await page.locator("main > .inner-page h1").waitFor();
+        console.log("EDGE_TAP", tag, id, ratio, +opacity.toFixed(3), route);
+      });
+    }
+  }
   await check("moving chapter focus order " + tag, async () => {
     await open(page, root);
     await page.waitForSelector(".story[data-depth]");

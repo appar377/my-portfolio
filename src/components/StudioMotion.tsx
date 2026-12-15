@@ -84,7 +84,7 @@ function mountChapters(root: HTMLElement, surface: HTMLElement, layout: () => vo
       lock.style.removeProperty("--pin");
       lock.style.removeProperty("transform");
       lock.style.removeProperty("clip-path");
-      face.style.removeProperty("--arrival");
+      face.style.removeProperty("--caption");
       face.removeAttribute("data-travelling");
       face.style.removeProperty("--departure");
       face.style.removeProperty("transform");
@@ -133,12 +133,13 @@ function mountChapters(root: HTMLElement, surface: HTMLElement, layout: () => vo
       const exiting = flights[i + 1];
       const departure = exiting?.progress ?? (times[i + 1] || 0);
       const old = i < chapters.length - 1 && times[i + 1] === 1;
-      // During the passage, frame just the object. Make controls interactive
-      // only once the rest of the page has arrived around it.
+      // One opacity drives the caption and its hit targets. Stopping on a
+      // readable frame in either direction must leave the links usable.
       const arrival = ease((times[i] - 0.677) / 0.107);
-      face.style.setProperty("--arrival", arrival.toFixed(4));
+      const caption = Math.min(arrival, clamp(1 - (departure - 0.04) * 5.5));
+      face.style.setProperty("--caption", caption.toFixed(4));
       face.style.setProperty("--departure", departure.toFixed(4));
-      face.toggleAttribute("data-travelling", arrival < 1 || departure > 0.04);
+      face.toggleAttribute("data-travelling", caption < 0.2);
       if (arriving) {
         const { x, y, ratio, radius, progress: t } = arriving;
         // Cancel native translation only while looking through the lens.
