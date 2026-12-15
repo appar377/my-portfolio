@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { MoveDown, Pause, Play } from "lucide-react";
+import { MoveDown } from "lucide-react";
 import type { Locale } from "@/i18n/routing";
 import { chapterLink } from "./chapterLink";
 import orbit from "@/content/orbit.json";
@@ -34,12 +34,9 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
   const stage = useRef<HTMLElement>(null);
   const film = useRef<HTMLVideoElement>(null);
   const sapphire = useRef<HTMLDivElement>(null);
-  const progress = useRef<HTMLSpanElement>(null);
-  const [paused, setPaused] = useState(false);
   const [blocked, setBlocked] = useState(false);
   const [failed, setFailed] = useState(false);
   const ja = locale === "ja";
-  const stopped = paused || blocked;
 
   useEffect(() => {
     const player = film.current;
@@ -56,7 +53,9 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
     const root = stage.current;
     const video = film.current;
     const ball = sapphire.current;
-    const meter = progress.current;
+    const name = root?.querySelector<HTMLElement>(".studio-name");
+    const headline = root?.querySelector<HTMLElement>("h1");
+    const deck = root?.querySelector<HTMLElement>(".film-deck");
     if (!root || !video || !ball) return;
     const portrait = matchMedia(tallQuery);
     const reduced = matchMedia("(prefers-reduced-motion: reduce)");
@@ -74,6 +73,11 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
       mouseX = 0,
       mouseY = 0;
     let dirty = true;
+    let resized = true;
+    let top = 0, runway = 0, landing = 0, overlap = 0, center = 0;
+    let surge = 0, bank = 0;
+    let lastIndex = -1;
+    let frameTime = 0;
     const camera = ball.parentElement!;
     const filmBox = root.firstElementChild as HTMLElement;
     const work = root.nextElementSibling?.querySelector<HTMLElement>(".chapter-work");
@@ -83,48 +87,56 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
     let aim = 0;
     let viewX = 0, viewY = 0, artWidth = 0, artHeight = 0;
     let ballX = 0, ballY = 0, diameter = 1;
-    const draw = () => {
+    const draw = (now: number) => {
       request = 0;
       if (!active) return;
       if (lastPreference !== reduced.matches) loadSource();
       const quiet = reduced.matches || blocked;
       const layoutChanged = dirty;
+      const elapsed = Math.min(50, Math.max(1, now - frameTime));
+      frameTime = now;
       if (dirty) {
         dirty = false;
-        const bounds = root.getBoundingClientRect();
-        const height = filmBox.offsetHeight;
-        const overlap = Math.max(0, -parseFloat(getComputedStyle(root).marginBottom));
-        const extra = bounds.height - height;
-        const anchored = !quiet && extra > 1 && overlap > 0;
-        // First aim through the hole in the fluttering ring. The work section
-        // then comes into view on the far side, through the same point.
-        aim = anchored ? ease(-bounds.top / Math.max(1, bounds.height - overlap * 2)) : 0;
-        const face = work?.getBoundingClientRect();
-        const revealed = anchored && face ? clamp(1 - face.top / overlap) : 0;
+        if (resized) {
+          resized = false;
+          const bounds = root.getBoundingClientRect();
+          const here = window.scrollY;
+          top = bounds.top + here;
+          overlap = Math.max(0, -parseFloat(getComputedStyle(root).marginBottom));
+          runway = Math.max(1, bounds.height - overlap * 2);
+          landing = (work?.getBoundingClientRect().top ?? bounds.bottom) + here;
+          viewX = filmBox.offsetWidth * 0.5 - camera.offsetLeft;
+          viewY = innerHeight * 0.5 - camera.offsetTop;
+          artWidth = camera.offsetWidth;
+          artHeight = camera.offsetHeight;
+          diameter = Math.max(1, ball.offsetWidth);
+          ballX = ball.offsetLeft + diameter / 2;
+          ballY = ball.offsetTop + diameter / 2;
+          center = Math.min(11, Math.max(5, filmBox.offsetWidth * .009));
+        }
+        const anchored = !quiet && overlap > 0;
+        const position = window.scrollY;
+        aim = anchored ? ease((position - top) / runway) : 0;
+        const revealed = anchored ? clamp(1 - (landing - position) / overlap) : 0;
         const port = portrait.matches;
-        viewX = filmBox.offsetWidth * 0.5 - camera.offsetLeft;
-        viewY = innerHeight * 0.5 - camera.offsetTop;
-        artWidth = camera.offsetWidth;
-        artHeight = camera.offsetHeight;
-        diameter = Math.max(1, ball.offsetWidth);
-        ballX = ball.offsetLeft + diameter / 2;
-        ballY = ball.offsetTop + diameter / 2;
-        const zoom = 1.002 + (port ? 0.90 : 0.77) * aim + 3.85 * ease(revealed / 0.53) ** 1.8;
-        camera.style.setProperty("--scale", zoom.toFixed(5));
-        camera.style.setProperty("--roll", ((port ? 1.7 : 3.5) * aim - 18 * ease(revealed / 0.57)).toFixed(3) + "deg");
+        // Once inside the throat the shader supplies the remaining depth.
+        // Avoid magnifying a masked video into a several-screen texture.
+        surge = 1.002 + (port ? .9 : .77) * aim + 1.1 * ease(revealed / .39);
+        bank = (port ? 1.7 : 3.5) * aim - 10 * ease(revealed / .45);
         orbitWeight = 1 - ease((aim - 0.08) / 0.9);
         depthTravel = ease(aim);
         depart = ease((aim + revealed * 4 - 0.68) / 0.86);
         root.style.setProperty("--cover", ease((revealed - 0.16) / 0.23).toFixed(4));
         root.style.setProperty("--iris", ease((aim - 0.2) / 0.8).toFixed(4));
         root.style.setProperty("--depart", depart.toFixed(4));
-        root.style.setProperty("--veil", ease((revealed - 0.36) / 0.13).toFixed(4));
+        root.style.setProperty("--veil", ease((revealed - .28) / .12).toFixed(4));
         root.style.setProperty("--approach", aim.toFixed(4));
         root.style.setProperty("--peek", (ease((aim - 0.16) / 0.5) * (1-ease(revealed / 0.34))).toFixed(4));
         root.style.setProperty("--turn", ease((aim - 0.32) / 0.61).toFixed(4));
         root.style.setProperty("--dissolve", ease((aim - 0.11) / 0.4).toFixed(4));
         root.style.setProperty("--bend", (Math.sin(aim * Math.PI) * 0.94).toFixed(4));
-        root.dataset.entered = String(aim > 0.43);
+        const entered = String(aim > .43);
+        if (root.dataset.entered !== entered) root.dataset.entered = entered;
         root.toggleAttribute("data-inside", revealed > 0.24);
       }
       const t = quiet ? 0 : (video.currentTime % 12) / 12;
@@ -136,10 +148,9 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
         lastTime !== t ||
         (!quiet && !video.paused)
       ) {
-        x = quiet ? 0 : x + (mouseX - x) * 0.1;
-        y = quiet ? 0 : y + (mouseY - y) * 0.1;
-        root.style.setProperty("--look-x", x.toFixed(3));
-        root.style.setProperty("--look-y", y.toFixed(3));
+        const follow = 1 - Math.exp(-elapsed / 139);
+        x = quiet ? 0 : x + (mouseX - x) * follow;
+        y = quiet ? 0 : y + (mouseY - y) * follow;
         const sample = t * 60;
         const i = Math.floor(sample);
         const values = orbit[i].map((v, axis) => v + (orbit[i + 1][axis] - v) * (sample - i));
@@ -158,11 +169,25 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
         const eyeY = artHeight * v;
         camera.style.setProperty("--eye-x", (u * 100).toFixed(4) + "%");
         camera.style.setProperty("--eye-y", (v * 100).toFixed(4) + "%");
-        camera.style.setProperty("--target-x", ((viewX - eyeX) * aim).toFixed(2) + "px");
-        camera.style.setProperty("--target-y", ((viewY - eyeY) * aim).toFixed(2) + "px");
-        camera.style.setProperty("--dolly", ((push * 0.061 + near * 0.075) * weight).toFixed(5));
-        camera.style.setProperty("--pan", pan.toFixed(4));
-        camera.style.setProperty("--spark", (near * weight).toFixed(4));
+        const dolly = (push * .061 + near * .075) * weight;
+        const dx = (viewX - eyeX) * aim - x * weight - .0054 * artWidth * pan;
+        const dy = (viewY - eyeY) * aim - y * weight + .0055 * artHeight * pan;
+        camera.style.transform = `translate3d(${dx.toFixed(3)}px,${dy.toFixed(3)}px,0) rotate(${bank.toFixed(3)}deg) scale(${(surge * (1 + dolly)).toFixed(6)})`;
+        ball.style.setProperty("--spark", (near * weight).toFixed(4));
+        // The typography rides the same periodic breath as the silk. Do not
+        // move the CTA or reflow glyphs. All offsets are zero at the cut.
+        const lift = (node: HTMLElement | null | undefined, amount: number) => {
+          if (node) node.style.transform = amount === 0 ? "" : `translate3d(0,${amount.toFixed(3)}px,0)`;
+        };
+        if (layoutChanged || aim < .92) {
+          const breath = (delay: number) => .78 * Math.sin(phase * 2 - delay) +
+            .22 * Math.sin(phase - delay) + Math.sin(delay) * Math.cos(phase);
+          const amplitude = quiet ? 0 : center * (1 - ease(aim / .76));
+          lift(name, -amplitude * .37 * breath(-.23));
+          lift(headline, -amplitude * .88 * breath(0));
+          lift(deck, -amplitude * .57 * breath(.46));
+          headline?.style.setProperty("--echo", `${(amplitude * .18 * Math.sin(phase * 3)).toFixed(3)}px`);
+        }
         const shiftX =
           values[0] * 48 * weight + x * 19 * weight + travel * 100 * (eyeX - ballX) / diameter -
           Math.sin(travel * Math.PI) * 36;
@@ -172,21 +197,28 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
         const z = (1 + (focalScale - 1) * weight + Math.sin(travel * Math.PI) * 0.48) *
           (1 - 0.55 * travel) * (1 - 0.99 * depart);
         ball.style.transform = `translate3d(${shiftX.toFixed(2)}%,${shiftY.toFixed(2)}%,0) scale(${z.toFixed(4)})`;
-        ball.style.backgroundPosition = `${((index % 10) / 9) * 100}% ${(Math.floor(index / 10) / 11) * 100}%`;
+        if (lastIndex !== index) {
+          ball.style.backgroundPosition = `${((index % 10) / 9) * 100}% ${(Math.floor(index / 10) / 11) * 100}%`;
+          lastIndex = index;
+        }
         lastTime = t;
       }
-      if (meter) meter.style.transform = `scaleX(${t})`;
       if ((!video.paused && visible && !document.hidden) || (!quiet && delta > 0.001)) queue();
     };
     const queue = () => {
       if (!request && active) request = requestAnimationFrame(draw);
     };
     const onScroll = () => {
+      if (!resized && !visible && window.scrollY > landing + 80) return;
       dirty = true;
       queue();
     };
+    const measure = () => {
+      resized = true;
+      onScroll();
+    };
     const move = (event: PointerEvent) => {
-      if (event.pointerType !== "mouse" || reduced.matches || paused || blocked) return;
+      if (event.pointerType !== "mouse" || reduced.matches || blocked) return;
       mouseX = (event.clientX / innerWidth) * 2 - 1;
       mouseY = (event.clientY / innerHeight) * 2 - 1;
       queue();
@@ -197,7 +229,7 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
     };
     const playback = () => {
       if (!active) return;
-      if (!visible || document.hidden || reduced.matches || paused || blocked) {
+      if (!visible || document.hidden || reduced.matches || blocked) {
         playRequest++;
         video.pause();
       } else if (video.paused && video.getAttribute("src")) {
@@ -213,6 +245,7 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
     };
     const loadSource = () => {
       if (!active) return;
+      resized = true;
       lastPreference = reduced.matches;
       if (!reduced.matches) {
         const src = "/optics/" + (portrait.matches ? "tall" : "wide") + ".mp4";
@@ -240,13 +273,13 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
     };
     const resize = new ResizeObserver(() => {
       if (lastPreference !== reduced.matches) loadSource();
-      else onScroll();
+      else measure();
     });
     observe.observe(filmBox);
     resize.observe(root);
     if (work) resize.observe(work);
-    window.addEventListener("resize", onScroll);
-    window.addEventListener("storylayout", onScroll);
+    window.addEventListener("resize", measure);
+    window.addEventListener("storylayout", measure);
     root.addEventListener("pointermove", move, { passive: true });
     root.addEventListener("pointerleave", leave);
     video.addEventListener("playing", queue);
@@ -265,8 +298,8 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
       cancelAnimationFrame(request);
       observe.disconnect();
       resize.disconnect();
-      window.removeEventListener("resize", onScroll);
-      window.removeEventListener("storylayout", onScroll);
+      window.removeEventListener("resize", measure);
+      window.removeEventListener("storylayout", measure);
       root.removeEventListener("pointermove", move);
       root.removeEventListener("pointerleave", leave);
       video.removeEventListener("playing", queue);
@@ -279,14 +312,8 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
       document.removeEventListener("visibilitychange", playback);
       video.pause();
     };
-  }, [paused, blocked]);
+  }, [blocked]);
 
-  function toggle() {
-    if (stopped) {
-      setBlocked(false);
-      setPaused(false);
-    } else setPaused(true);
-  }
   return (
     <section className="prologue" ref={stage} data-fallback={blocked}>
       <div className="film">
@@ -314,23 +341,6 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
           >
             <MoveDown aria-hidden="true" />
           </a>
-          {!failed && (
-            <div className="film-control">
-              <span className="timeline" aria-hidden="true">
-                <span ref={progress} />
-              </span>
-              <button
-                type="button"
-                onClick={toggle}
-                className="toggle-film"
-                aria-label={
-                  stopped ? (ja ? "映像を再生" : "Play film") : ja ? "映像を一時停止" : "Pause film"
-                }
-              >
-                {stopped ? <Play aria-hidden="true" /> : <Pause aria-hidden="true" />}
-              </button>
-            </div>
-          )}
         </div>
       </div>
     </section>

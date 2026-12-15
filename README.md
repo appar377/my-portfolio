@@ -30,7 +30,7 @@ npm start -- --hostname localhost --port 3077
 | 6事例の背景・担当・実装 | `src/content/case-studies.ts`, `src/content/work-copy.ts` | 実装した範囲を原資料と照合する |
 | ナビゲーション・言語切替 | `src/content/navigation.ts`, `Header.tsx`, `SettingLang.tsx` | キーボードと履歴移動も試す |
 | 画面構成とスタイル | `src/app/[locale]/`, `src/app/studio-site.css` | 日英の改行、狭い幅、横向きで確認する |
-| 映像とスクロール | `src/components/LightFilm.tsx`, `StudioMotion.tsx`, `OpticalPassage.ts`, `src/content/orbit.json`, `src/content/*-lens.json` | 一時停止、再生拒否、視差効果を減らす設定を試す |
+| 映像とスクロール | `src/components/LightFilm.tsx`, `StudioMotion.tsx`, `OpticalPassage.ts`, `src/content/orbit.json`, `src/content/*-lens.json` | 文字の浮遊、動画の自動再生拒否、視差効果を減らす設定を試す |
 | お問い合わせ | `src/components/Worksheet.tsx`, `EnquiryMemo.tsx` | ひな形のコピーとテキスト保存のみを提供する |
 
 窓口は受付準備中です。送信フォームはなく、`src/config/contact.ts` で既存APIを停止しています。入力や送信のテストは行いません。ローカル検証ではデータを持たないリクエストに HTTP 503 が返ることを確認します。
@@ -41,7 +41,7 @@ npm start -- --hostname localhost --port 3077
 
 ## 映像と書体
 
-[映像制作のソースと参照画像](https://github.com/appar377/my-portfolio/tree/8c090c4c9d831a46d67472eacea3f316ec92a882/optics)と[制作手順](https://github.com/appar377/my-portfolio/blob/8c090c4c9d831a46d67472eacea3f316ec92a882/.github/workflows/optics.yml)を別の作業ブランチに固定しています。Blenderで1枚の帯、青い球とライトを作成しました。帯は左の裾から輪を通り、右手前までつながっています。36個の形状を滑らかに補間し、C++17で織り目の反射と透過、光のにじみを描画します。球の色には原案から切り出した画像を使っています。12秒の映像、輪の中心を追うカメラの位置、球の画像列と軌道を同じ時計で再生します。`optics/check-loop.py` は圧縮後の動画を読み取り、つなぎ目と3領域の動きを検査します。ブラウザでの再生にBlenderやC++処理系は不要です。
+[映像制作のソースと参照画像](https://github.com/appar377/my-portfolio/tree/8c090c4c9d831a46d67472eacea3f316ec92a882/optics)と[制作手順](https://github.com/appar377/my-portfolio/blob/8c090c4c9d831a46d67472eacea3f316ec92a882/.github/workflows/optics.yml)を別の作業ブランチに固定しています。Blenderで1枚の帯、青い球とライトを作成しました。帯は左の裾から輪を通り、右手前までつながっています。36個の形状を滑らかに補間し、C++17で織り目の反射と透過、光のにじみを描画します。球の色には原案から切り出した画像を使っています。12秒の映像、輪の中心を追うカメラの位置、球の画像列と軌道を同じ時計で再生します。`optics/check-loop.py` は圧縮後の動画を読み取り、つなぎ目と3領域の動きを検査します。ブラウザでの再生にBlenderやC++処理系は不要です。見出しと説明は同じ映像の時刻に合わせて穏やかに浮かび、リンクは同じ位置に残ります。停止ボタンと進捗バーはヒーローに表示しません。画面外では再生を止めます。端末で動きを減らすと背景は静止画になり、文字の動きと画面間のトンネルも止まります。
 
 - `public/optics/` に横長・縦長の12秒ループ、静止画、写真素材とフォントを収録しています。動画は音声なし、毎秒30フレームのH.264です。
 - 写真は案件を説明するイメージです。顧客名や実際の業務画面は掲載しません。

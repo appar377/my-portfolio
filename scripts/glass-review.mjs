@@ -431,6 +431,9 @@ async function preview(name, buffer, maxWidth = 1200) {
     .toBuffer();
   await writeFile("review/" + name + ".webp", data);
   if (process.env.REVIEW_IMAGES !== "1") return;
+  // Full PNGs and WebPs stay together in the artifact. Keep the log small
+  // enough to inspect the critical frames over a remote connection.
+  if (!/^(?:desktop-pair|mobile-pair|guide-ready-|route-|turn-ja-(?:390|1440)-(?:18|58|96|work-half|guide-half|contact-half)|fallback-gl-|390-ja-contact|390-en-game|keyboard-ja-)/.test(name)) return;
   const encoded = data.toString("base64");
   const digest = createHash("sha1")
     .update("blob " + data.length + "\0")
@@ -748,8 +751,9 @@ async function fallbackChecks() {
       await page.waitForSelector('.prologue[data-entered="false"]');
       assert.equal(await page.locator(".prologue").getAttribute("data-entered"), "false");
       await page.locator(".film-title a").click({ trial: true });
-      await page.locator(".toggle-film").click();
-      await page.waitForFunction(() => !document.querySelector("video").paused);
+      assert.equal(await page.locator(".film-control,.timeline,.toggle-film,video[controls]").count(), 0);
+      await page.locator(".film-title a").click();
+      await page.waitForURL(base + "/ja/creations");
       await page.close();
     });
   }
@@ -1098,13 +1102,31 @@ async function checkFilm(mobile) {
     await page.waitForTimeout(600);
     assert.notEqual(initial, await page.locator(".sapphire").getAttribute("style"));
     await heroContrast(page, "/ja/playing", width);
-    await page.locator(".toggle-film").click();
-    await page.waitForFunction(() => document.querySelector("video").paused);
-    const pauseTime = await v.evaluate((v) => v.currentTime);
-    await page.waitForTimeout(240);
-    assert.equal(pauseTime, await v.evaluate((v) => v.currentTime));
-    await page.locator(".toggle-film").click();
-    await page.waitForFunction(() => !document.querySelector("video").paused);
+    assert.equal(await page.locator(".film-control,.timeline,.toggle-film,video[controls]").count(), 0);
+    const motion = await page.evaluate(async () => {
+      const video = document.querySelector("video");
+      video.pause();
+      const snapshots = [];
+      for (const sec of [0, 1.5, 3.5, 5, 8.25, 10.5, 11.999]) {
+        await new Promise((resolve) => {
+          video.addEventListener("seeked", resolve, { once: true });
+          video.currentTime = sec;
+        });
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        snapshots.push([".studio-name", ".film-title h1", ".film-deck", ".film-title a"].map((q) =>
+          +document.querySelector(q).getBoundingClientRect().top.toFixed(2)));
+      }
+      await video.play();
+      return snapshots;
+    });
+    const ranges = motion[0].map((_,i) => {
+      const ys = motion.map(row => row[i]);
+      return +(Math.max(...ys) - Math.min(...ys)).toFixed(2);
+    });
+    console.log("TYPE_MOTION", width, JSON.stringify({ranges, motion}));
+    assert.ok(ranges[1] > 4 && ranges[1] < 24 && ranges[2] > 2 && ranges[2] < 16);
+    assert.equal(ranges[3], 0);
+    assert.ok(motion[0].every((v, i) => Math.abs(v - motion.at(-1)[i]) < .15));
     await v.evaluate((v) => {
       v.currentTime = 11.63;
     });
@@ -1123,19 +1145,7 @@ async function checkFilm(mobile) {
     await page.waitForFunction(
       () => Number(getComputedStyle(document.querySelector(".aperture")).opacity) > 0.1,
     );
-    const scrollState = () =>
-      page.evaluate(() => [
-        scrollY,
-        document.querySelector(".prologue").offsetHeight,
-        document.querySelector(".film").getBoundingClientRect().top,
-        getComputedStyle(document.querySelector(".aperture")).opacity,
-      ]);
-    const state = await scrollState();
-    await page.locator(".toggle-film").click();
-    await page.waitForFunction(() => document.querySelector("video").paused);
-    await page.waitForTimeout(130);
-    assert.deepEqual(await scrollState(), state, "Paused scene moved");
-    await page.locator(".toggle-film").click();
+    assert.equal(await page.locator(".prologue button,.film-tools [role=progressbar]").count(), 0);
     await page.waitForFunction(() => !document.querySelector("video").paused);
     await page.evaluate(() => scrollTo({ top: document.body.scrollHeight, behavior: "instant" }));
     await page.waitForFunction(() => document.querySelector("video").paused);
@@ -1146,6 +1156,8 @@ async function checkFilm(mobile) {
     await page.waitForFunction(() => matchMedia("(prefers-reduced-motion: reduce)").matches);
     await page.waitForFunction(() => document.querySelector("video").paused);
     assert.equal(await page.locator(".toggle-film:visible").count(), 0);
+    await page.waitForFunction(() => [".studio-name",".film-title h1",".film-deck"].every(selector =>
+      getComputedStyle(document.querySelector(selector)).transform === "none"));
     console.log("FILM_OK", width, attrs.join(","));
   });
   await page.close();
@@ -1553,6 +1565,7 @@ async function storyTurns(width, height, lang) {
           bottom: Math.round(rect.bottom),
           front: Math.round(front.getBoundingClientRect().top),
           topPage: target?.closest(".chapter")?.id,
+          lockTop: Math.round(incoming.getBoundingClientRect().top),
           readable: +getComputedStyle(front).getPropertyValue("--caption"),
           interactive: !front.hasAttribute("data-travelling"),
           departure: +style.getPropertyValue("--departure"),
@@ -1594,6 +1607,8 @@ async function storyTurns(width, height, lang) {
       assert.ok(Math.abs(middle.focus[0] - width * 0.5) < width * .08, "Lens not centered");
       assert.ok(Math.abs(middle.focus[1] - height * 0.5) < height * .08, "Lens not centered");
       assert.equal(middle.overflow, 0);
+      assert.ok([first,middle,late].every(pose => Math.abs(pose.lockTop) < 2),
+        "Lens drift " + JSON.stringify([first.lockTop, middle.lockTop, late.lockTop]));
       assert.ok(middle.readable < 0.02 && !middle.interactive, "Part of a control visible inside the lens");
       assert.ok(late.readable > .79, "Text must appear on approach");
       if (i > 0) {

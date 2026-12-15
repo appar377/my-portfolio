@@ -39,7 +39,7 @@ export default async function LocaleLayout({ children, params }: Props) {
           <style>{`
             html { scroll-behavior: auto; }
             .site-header { position: absolute; }
-            .film-control, .menu-toggle, .filters, .template-actions button { display: none; }
+            .menu-toggle, .filters, .template-actions button { display: none; }
             .prologue { height: var(--stage); }
             .film { position: relative; }
             .film::after { opacity: 1; background: linear-gradient(transparent 88%, #092144); }

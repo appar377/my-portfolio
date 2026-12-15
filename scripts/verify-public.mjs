@@ -209,10 +209,13 @@ async function exercise(browser, lang, width, height) {
     await page.locator(".story[data-depth]").waitFor();
     assert.equal(await page.locator("#contact .brief li").count(), 5);
     await capture(page, name);
-    await page.locator(".toggle-film").click();
-    await page.waitForFunction(() => document.querySelector("video").paused);
-    await page.locator(".toggle-film").click();
-    await page.waitForFunction(() => !document.querySelector("video").paused);
+    assert.equal(await page.locator(".prologue button,.film-control,.timeline,.toggle-film,video[controls]").count(), 0);
+    const anchorY = await page.locator(".film-title a").evaluate(el => el.getBoundingClientRect().y);
+    const title = await page.locator(".film-title h1").evaluate(el => getComputedStyle(el).transform);
+    await page.waitForFunction((initial) =>
+      getComputedStyle(document.querySelector(".film-title h1")).transform !== initial, title);
+    assert.equal(await page.locator(".film-title a").evaluate(el => el.getBoundingClientRect().y), anchorY);
+    console.log("LIVE_TYPE", name, "floating heading, stationary link, no film controls");
     // Exercise every passage on the deployed code with the same media files.
     // Only GET requests to this host are allowed in the browser context.
     const points = await page.locator(".chapter").evaluateAll((pages) =>

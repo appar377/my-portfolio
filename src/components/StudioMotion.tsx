@@ -55,6 +55,7 @@ function mountChapters(root: HTMLElement, surface: HTMLElement, layout: () => vo
   );
   const chapters = Array.from(root.querySelectorAll<HTMLElement>(".chapter")).map((page) => ({
     page,
+    track: page.querySelector<HTMLElement>(".chapter-track")!,
     lock: page.querySelector<HTMLElement>(".chapter-lock")!,
     face: page.querySelector<HTMLElement>(".chapter-face")!,
     subject: page.querySelector<HTMLElement>(".prints, .arch, .prisms, .paperweight"),
@@ -69,6 +70,13 @@ function mountChapters(root: HTMLElement, surface: HTMLElement, layout: () => vo
   let waypoints: number[][] = [];
   let arrivals: number[][] = [];
   let heights: number[] = [];
+  let starts: number[] = [];
+  const previous = chapters.map(() => "");
+  const clear = (lock: HTMLElement) => {
+    lock.removeAttribute("data-sailing");
+    lock.removeAttribute("data-hidden");
+    lock.style.removeProperty("clip-path");
+  };
   let distance = 0;
   let width = 0;
   let height = 0;
@@ -80,13 +88,14 @@ function mountChapters(root: HTMLElement, surface: HTMLElement, layout: () => vo
     active = query.matches;
     root.toggleAttribute("data-depth", active);
     if (!active) passage.suspend();
-    for (const { lock, face } of chapters) {
-      lock.style.removeProperty("--pin");
-      lock.style.removeProperty("transform");
-      lock.style.removeProperty("clip-path");
+    previous.fill("");
+    for (const { track, lock, face } of chapters) {
+      track.style.removeProperty("--pin");
+      clear(lock);
       face.style.removeProperty("--caption");
       face.removeAttribute("data-travelling");
       face.style.removeProperty("--departure");
+      face.style.removeProperty("opacity");
       face.style.removeProperty("transform");
       face.style.removeProperty("transform-origin");
     }
@@ -94,11 +103,11 @@ function mountChapters(root: HTMLElement, surface: HTMLElement, layout: () => vo
     window.dispatchEvent(new Event("storylayout"));
     measure();
   }
-  function paint() {
+  function paint(scroll: number) {
     if (!active) return;
-    const positions = chapters.map(({ page }) => page.getBoundingClientRect().top);
     const firstActive = film.dataset.fallback !== "true";
     if (update) {
+      starts = chapters.map(({ page }) => page.getBoundingClientRect().top + scroll);
       width = document.documentElement.clientWidth;
       height = innerHeight;
       distance = Math.max(1, -parseFloat(getComputedStyle(chapters[0].page).marginBottom));
@@ -122,29 +131,39 @@ function mountChapters(root: HTMLElement, surface: HTMLElement, layout: () => vo
     }
     // At the final stop, hold the whole sheet in place before releasing it
     // to document flow. A small scroll to focus a link must not close the iris.
-    const times = positions.map((y, i) => {
+    const times = starts.map((start, i) => {
+      const y = start - scroll;
       if ((i === 0 && !firstActive) || y < .75) return 1;
       return clamp((1 - y / distance) / (i === chapters.length - 1 ? .86 : 1));
     });
     const flights = times.map((t, i) => t > 0 && t < 1 ? flight(i, t, waypoints[i], width, height) : undefined);
-    chapters.forEach(({ face, lock }, i) => {
-      if (update) lock.style.setProperty("--pin", `min(0px, 100svh - ${heights[i]}px)`);
+    chapters.forEach(({ face, lock, track }, i) => {
+      if (update) track.style.setProperty("--pin", px(Math.min(0, distance - heights[i])));
       const arriving = flights[i];
       const exiting = flights[i + 1];
       const departure = exiting?.progress ?? (times[i + 1] || 0);
       const old = i < chapters.length - 1 && times[i + 1] === 1;
+      const hidden = old || times[i] === 0;
+      const state = hidden ? "away" : arriving ? "in" + arriving.progress :
+        exiting ? "out" + exiting.progress : "read";
+      if (!update && previous[i] === state) return;
+      previous[i] = state;
+      lock.toggleAttribute("data-hidden", hidden);
+      lock.toggleAttribute("data-sailing", !!(arriving || exiting));
       // One opacity drives the caption and its hit targets. Stopping on a
       // readable frame in either direction must leave the links usable.
       const arrival = ease((times[i] - 0.677) / 0.107);
       const caption = Math.min(arrival, clamp(1 - (departure - 0.04) * 5.5));
       face.style.setProperty("--caption", caption.toFixed(4));
       face.style.setProperty("--departure", departure.toFixed(4));
+      // Once an opaque tube covers the view the previous page no longer
+      // needs a magnified backing store.
+      face.style.opacity = exiting && departure > .35
+        ? String(1 - ease((departure - .35) / .12)) : "";
       face.toggleAttribute("data-travelling", caption < 0.2);
       if (arriving) {
         const { x, y, ratio, radius, progress: t } = arriving;
-        // Cancel native translation only while looking through the lens.
-        // At both ends the chapter keeps its natural document position.
-        lock.style.transform = `translate3d(0,${px(-positions[i])},0)`;
+        // The two sticky frames perform the translation on the compositor.
         lock.style.clipPath = `ellipse(${px(radius*ratio*1.015)} ${px(radius*1.015)} at ${px(x)} ${px(y)})`;
         face.style.transformOrigin = `${px(width/2)} ${px(height/2)}`;
         const growth = 0.38 + 0.62 * ease((t - 0.21) / 0.46);
@@ -157,14 +176,12 @@ function mountChapters(root: HTMLElement, surface: HTMLElement, layout: () => vo
           (y - height / 2) * drift + aim(height / 2 - v), growth,
           (i % 2 ? -1 : 1) * 6 * (1 - ease(t / 0.64)));
       } else {
-        lock.style.transform = i === chapters.length - 1 && times[i] === 1 && positions[i] > 0
-          ? `translate3d(0,${px(-positions[i])},0)` : "";
-        lock.style.clipPath = old || times[i] === 0 ? "inset(50%)" : "";
+        lock.style.removeProperty("clip-path");
         if (exiting) {
           const { x, y, progress: t } = exiting;
           const [u, v] = waypoints[i+1];
           face.style.transformOrigin = `${px(u)} ${px(v + Math.max(0, heights[i] - distance))}`;
-          face.style.transform = move(x-u, y-v, 1 + 3.2 * ease(t / 0.61) ** 1.8,
+          face.style.transform = move(x-u, y-v, 1 + 1.86 * ease(t / .54) ** 1.6,
             (i % 2 ? -1 : 1) * 9 * ease(t / 0.62));
         } else {
           face.style.transformOrigin = "";
@@ -172,9 +189,11 @@ function mountChapters(root: HTMLElement, surface: HTMLElement, layout: () => vo
         }
       }
     });
-    if (scrollY > 0 && firstActive && positions[0] > 0 && positions[0] < distance * 1.5) passage.prepare();
+    if (scroll > 0 && firstActive && starts[0] > scroll && starts[0] - scroll < distance * 1.5)
+      passage.prepare();
     passage.project(flights.find((p) => p !== undefined), width, height);
     update = false;
+    return starts[0] - scroll;
   }
   // Focus on a control beyond the aperture must also reveal that control.
   function reveal(event: FocusEvent) {
@@ -210,6 +229,7 @@ function mountChapters(root: HTMLElement, surface: HTMLElement, layout: () => vo
     if (subject) observer.observe(subject);
   }
   observer.observe(film);
+  observer.observe(root);
   window.addEventListener("resize", measure);
   query.addEventListener("change", mode);
   root.addEventListener("focusin", reveal);
@@ -345,27 +365,30 @@ export default function StudioMotion() {
         needLayout = false;
         const h = innerHeight;
         const positions = layers.map((el) => el.getBoundingClientRect());
-        const boundary = prologue?.nextElementSibling?.getBoundingClientRect().top ?? 0;
-        story?.paint();
+        const top = window.scrollY;
+        const narrow = Math.min(200, innerWidth * .19);
+        const boundary = story?.paint(top) ?? prologue?.nextElementSibling?.getBoundingClientRect().top ?? 0;
         layers.forEach((el, i) => {
           const pos = positions[i];
           const distance = Math.min(1, Math.max(-1, (pos.top + pos.height / 2 - h / 2) / h));
           const offset = less.matches ? 0 : distance * Number(el.dataset.float);
           el.style.setProperty("--float", offset.toFixed(2) + "px");
         });
-        const top = scrollY;
         if (header) {
           header.classList.toggle(
             "light-header",
-            !!prologue && boundary < Math.min(200, innerWidth * 0.19),
+            !!prologue && boundary < narrow,
           );
-          if (top < 48 || last - top > 2 || less.matches) header.classList.remove("tucked");
-          else if (top > last + 3 && top > 120) header.classList.add("tucked");
+          // A tiny bounce or a wheel notch must not flip the bar twice.
+          if (Math.abs(top - last) > 13 || top < 48 || less.matches) {
+            if (top < 48 || top < last || less.matches) header.classList.remove("tucked");
+            else if (top > 120) header.classList.add("tucked");
+            last = top;
+          }
           header.classList.toggle("scrolled", top > 30);
         }
-        last = top;
       }
-      if (!dot) return;
+      if (!dot || !hovering) return;
       x += (targetX - x) * 0.26;
       y += (targetY - y) * 0.26;
       dot.style.transform = `translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0)`;

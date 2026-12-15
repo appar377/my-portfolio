@@ -129,7 +129,10 @@ function opticalProgram(canvas: HTMLCanvasElement) {
     draw(p: Passage, w: number, h: number) {
       // Bound the shading cost independently of devicePixelRatio, including
       // high-density phones. There is no animation loop while scroll is idle.
-      const factor = Math.min(1.5, devicePixelRatio, Math.sqrt(980000 / (w * h)));
+      // The wide caustics are deliberately soft. Keep a fixed budget for
+      // their shader. The opening and all type stay at CSS resolution.
+      const budget = w < 701 ? 184000 : 264000;
+      const factor = Math.min(1, devicePixelRatio, Math.sqrt(budget / (w * h)));
       const width = Math.round(w * factor);
       const height = Math.round(h * factor);
       if (canvas.width !== width || canvas.height !== height) {
@@ -188,25 +191,36 @@ export function createPassage(surface: HTMLElement) {
     },
     project(p: Passage | undefined, w: number, h: number) {
       if (!p || p.opacity < 0.001) {
-        surface.hidden = true;
+        if (!surface.hidden) surface.hidden = true;
         last = "";
         return;
       }
-      surface.hidden = false;
+      if (surface.hidden) surface.hidden = false;
       prepare();
       const key = [w, h, p.x, p.y, p.scene, p.progress].join();
       if (last === key) return;
       last = key;
-      surface.dataset.scene = String(p.scene);
+      if (surface.dataset.scene !== String(p.scene)) surface.dataset.scene = String(p.scene);
       // The same camera drives the CSS fallback when WebGL is unavailable.
       surface.style.setProperty("--x", p.x + "px");
       surface.style.setProperty("--y", p.y + "px");
       surface.style.setProperty("--r", p.radius + "px");
-      surface.style.setProperty("--edge", p.edge + "px");
-      surface.style.setProperty("--ratio", String(p.ratio));
-      surface.style.setProperty("--gate", String(p.opacity));
-      surface.style.setProperty("--phase", p.progress * 112 + "deg");
-      engine?.draw(p, w, h);
+      if (engine) {
+        engine.draw(p, w, h);
+      } else {
+        // Use one fixed-size reflected texture on the compositor. Painting
+        // an enormous gradient at a new size on each frame is expensive.
+        const scale = p.edge / 256;
+        surface.style.setProperty("--sx", String(scale * p.ratio));
+        surface.style.setProperty("--sy", String(scale));
+        surface.style.setProperty("--gate", String(p.opacity));
+        surface.style.setProperty("--phase", p.progress * 112 + "deg");
+        const rx = p.radius * p.ratio;
+        const ry = p.radius;
+        const arc = `A ${rx} ${ry} 0 1 0 `;
+        const hole = `M ${p.x-rx} ${p.y} ${arc}${p.x+rx} ${p.y} ${arc}${p.x-rx} ${p.y} Z`;
+        surface.style.setProperty("--mouth", `path(evenodd,"M0 0H${w}V${h}H0Z ${hole}")`);
+      }
     },
     dispose() {
       canvas.removeEventListener("webglcontextlost", lose);

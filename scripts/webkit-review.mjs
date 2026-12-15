@@ -104,11 +104,10 @@ async function test(width, height, lang) {
     if (lang === "ja") await still(page, tag + "-home");
     if (!log.media[2]) {
       assert.deepEqual(log.media, [phone ? 506 : 1586, 12, false]);
-      await tap(".toggle-film");
-      await page.waitForFunction(() => document.querySelector("video").paused);
-      await tap(".toggle-film");
-      await page.waitForFunction(() => !document.querySelector("video").paused);
-      log.checks.push("loop controls");
+      assert.equal(await page.locator(".toggle-film,.timeline,.film-control,video[controls]").count(), 0);
+      const head = await page.locator(".film-title h1").evaluate(el => getComputedStyle(el).transform);
+      await page.waitForFunction((initial) => getComputedStyle(document.querySelector(".film-title h1")).transform !== initial, head);
+      log.checks.push("unobstructed moving title");
     }
     for (const [i, id] of ["work", "services", "guide", "contact"].entries()) {
       if (log.media[2] && i === 0) continue;

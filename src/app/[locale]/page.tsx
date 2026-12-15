@@ -12,8 +12,10 @@ function Chapter({ name, children }: { name: string; children: ReactNode }) {
   return (
     <div className={`chapter chapter-${name}`} id={name} tabIndex={-1}>
       {name === "work" && <span className="landing" id="selected" tabIndex={-1} />}
-      <div className="chapter-lock">
-        <div className="chapter-face">{children}</div>
+      <div className="chapter-track">
+        <div className="chapter-lock">
+          <div className="chapter-face">{children}</div>
+        </div>
       </div>
     </div>
   );
