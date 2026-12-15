@@ -1,12 +1,12 @@
-# Abocado Portfolio v3
+# Abocado
 
-Abocadoは上垣内裕介の事業の屋号です。Web・モバイル開発の実績と自分でつくったアプリを、日英で紹介します。コーヒーやお茶などの事業も今後紹介できる位置づけです。
+業務システムの改修、Web・スマホアプリ開発、業務自動化を紹介する日英サイトです。
 
-Next.js 15.5.27 / React 19 / TypeScript / next-intl / Tailwind CSS 3。既存の依存関係、6実績の本文・期間・制作区分、15件の経歴を維持しています。
+[日本語](https://my-portfolio-seven-sooty-62.vercel.app/ja) · [English](https://my-portfolio-seven-sooty-62.vercel.app/en) · [お問い合わせ](https://my-portfolio-seven-sooty-62.vercel.app/ja/contact)
 
-## 起動・検証
+## 起動と検証
 
-Node.js 22.13以上を使います。
+Node.js 22 系を使います。Next.js 15、React 19、TypeScript、next-intl を使用しています。
 
 ```sh
 npm ci
@@ -17,52 +17,41 @@ npm run typecheck
 npm start -- --hostname localhost --port 3077
 ```
 
-`http://localhost:3077/ja` / `/en`。このMacではnext-intlの内部転送先と一致させるためlocalhostを指定します。開発は `npm run dev`。言語切替は現在のページを保持します。
+[日本語のローカル版](http://localhost:3077/ja)と[英語のローカル版](http://localhost:3077/en)で確認できます。開発時は `npm run dev` を使います。
 
-## 編集する場所
+## ページと編集箇所
 
-| 場所                                   | 内容                                         |
-| -------------------------------------- | -------------------------------------------- |
-| `src/content/brand.ts`                 | 新ホーム・屋号の説明・確認済み技術           |
-| `src/content/work.ts` / `work-copy.ts` | 実績の事実・既存コピーとの対応               |
-| `src/content/career.ts`                | 経歴と期間の確認状態                         |
-| `src/content/apps.ts`                  | アプリ一覧・個別ページのデータ               |
-| `src/content/navigation.ts`            | 日英の共通ナビゲーション                     |
-| `src/app/studio.css`                   | v3の共通デザイン・レスポンシブ規則           |
-| `src/components/SystemPreview.tsx`     | 架空の管理画面を表す装飾HTML                 |
-| `public/images/v3/`                    | 生成コンセプト写真と実画面（別の用途で管理） |
+各言語にホーム、事例一覧、事例詳細6件、できること、ご依頼ガイド、お問い合わせがあります。言語切替は現在のパス、フィルター、ページ内の位置を示すハッシュを引き継ぎます。
 
-既存24ルートにアプリ一覧・詳細の日英4ルートを追加しています。実績画面や顧客情報を創作しません。元資料で期間不明のものは「確認中」のままです。
+| 対象 | ファイル | 編集時の確認点 |
+| --- | --- | --- |
+| 全体の文章・サービス・進め方 | `src/content/studio-pages.ts` | 日英で同じ内容を伝える |
+| 事例一覧と絞り込み | `src/content/work-index.ts`, `src/components/WorkExplorer.tsx` | 要約と画像を事例IDに結び付ける |
+| 6事例の背景・担当・実装 | `src/content/case-studies.ts`, `src/content/work-copy.ts` | 実装した範囲を原資料と照合する |
+| ナビゲーション・言語切替 | `src/content/navigation.ts`, `Header.tsx`, `SettingLang.tsx` | キーボードと履歴移動も試す |
+| 画面構成とスタイル | `src/app/[locale]/`, `src/app/studio-site.css` | 日英の改行、狭い幅、横向きで確認する |
+| 映像とスクロール | `src/components/LightFilm.tsx`, `StudioMotion.tsx`, `src/content/orbit.json` | 一時停止、再生拒否、視差効果を減らす設定を試す |
+| お問い合わせ | `src/components/Worksheet.tsx`, `EnquiryMemo.tsx` | ひな形のコピーとテキスト保存のみを提供する |
 
-## アプリを追加する
+窓口は受付準備中です。送信フォームはなく、`src/config/contact.ts` で既存APIを停止しています。入力や送信のテストは行いません。ローカル検証ではデータを持たないリクエストに HTTP 503 が返ることを確認します。
 
-`appProjects` に `AppProject` を1件追加します。`id` を既存と重複しないslugにし、日英の名前・概要・背景・機能、画面、使用技術、根拠を記入します。ルートは `/ja/apps/{id}` と `/en/apps/{id}` に生成されます。
+公開を見合わせている旧 `/apps` と `/blog`、および配下の個別URLは、同じ言語の開発事例一覧へ転送します。元の記録は `src/content/`、旧画面・製品画像は `src/content/archive/images/` に残しています。これらは配信用の `public/` には置きません。公開リポジトリなので機密情報の保管には使えません。
 
-- `status`: `published` / `development` / `archived`。
-- `screens`: 公開許可のある実画面と寸法、説明。未提供なら空配列で「準備中」を表示。
-- `links`: Web、App Store、Google Play、ソースを追加可能。利用リンクは `published` のときだけ表示。ソースリンクは各状態で表示可能。
-- `evidence`: 実在・担当・公開状態を確認した資料。確認できないアプリを実例として追加しません。
+## 映像と書体
 
-初回掲載はソースと公開版を確認できたAbocadoポートフォリオです。画面画像は公開済みv2.1.0と明記しています。将来の架空アプリを公開済みとして配置しません。
+[映像制作のソースと参照画像](https://github.com/appar377/my-portfolio/tree/a185145ea6c5618fd673bff44744fc93d8346294/optics)と[制作手順](https://github.com/appar377/my-portfolio/blob/a185145ea6c5618fd673bff44744fc93d8346294/.github/workflows/optics.yml)を別の作業ブランチに固定しています。Blenderでリング、ガラスの軌道、球とライトを作成し、C++17で面の向きと距離から反射光を計算して参照画像の背景素材に合成します。球は独立した画像列と軌道データで動きます。ブラウザでの再生にBlenderやC++処理系は不要です。
 
-## デザインの根拠
+- `public/optics/` に横長・縦長の12秒ループ、静止画、写真素材とフォントを収録しています。動画は音声なし、毎秒30フレームのH.264です。
+- 写真は案件を説明するイメージです。顧客名や実際の業務画面は掲載しません。
+- Manrope と Noto Sans JP のサブセットを同じサイトから配信します。使用条件は同梱の `OFL-*.txt` にあります。文章に新しい漢字を加えた場合は字形を確認し、必要に応じてサブセットを再作成します。
+- 以前の資料や確認用スクリプトは当時の版の記録です。現行の実行条件は下記ワークフローを参照してください。
 
-[参照とコピーの記録](docs/v3-reference.md)を参照。今回の正本は2026-10-15承認JPEG、1448×1086。ホーム上部のみ直接参照があり、それ以外のページと狭い幅は共通スタイルから展開しています。原CSS viewport・書体は不明です。
+## ブラウザ検証と公開
 
-ホームは濃紺のhero、生成りのWork、アプリ、仕事の進め方、屋号の紹介、問い合わせの順です。右側の管理画面は装飾用コンセプトで、入力や送信はできません。サムネイル写真も生成コンセプトと表示し、案件の実画面と区別します。見出し・本文・リンクはHTMLです。
+[Studio browser review](.github/workflows/studio-preview.yml) は、ローカルに起動したビルドをChromeで操作します。使用するツール、参照画像の固定版、起動コマンドはワークフローに記載しています。
 
-## 問い合わせ
+- `scripts/glass-review.mjs` はホームの静止画比較、ページ別の比較、日英の表示、ナビゲーション、履歴、フィルター、送信停止、axe検査を行います。比較元の画像寸法はデザインのキャンバス寸法です。実端末の解像度や元の書体を断定するものではありません。
+- `scripts/verify-public.mjs --local` は公開後と同じ読み取り検査をローカルで試します。公開後は既存ホストで各ルート、映像と書体のバイト列、PCとスマホ幅の操作を確認します。外部への投稿やフォーム操作はありません。
+- `review/` と `release-check/` の撮影結果と検査記録はGitHub Actionsの成果物で確認できます。自動検査で判定できない箇所は実画像とキーボード操作でも確認してください。
 
-窓口は準備中です。フォームは公開しません。`src/config/contact.ts`の停止設定と既存APIを維持し、停止中APIは503を返します。有効化には連絡方法の確定と別の作業が必要です。
-
-## バージョン管理と戻し方
-
-今回のリリースはv3.0.0です。前公開版v2.1.0は `8cc7a1becce4a296fda457a0826a24935fc6b717`。候補タグ `v3.0.0-rc.1` と既存タグを移動しません。公開結果と配備SHAは[GitHubのリリース記録](https://github.com/appar377/my-portfolio/releases/tag/v3.0.0)で確認できます。候補時点の検証記録は `docs/v3-verification.md` に保持しています。
-
-戻して確認する場合は、作業中の変更を保持し、新しいディレクトリにチェックアウトします。
-
-```sh
-git worktree add ../abocado-v2-review v2.1.0
-```
-
-本番の復帰先は既存Vercel deployment `dpl_At442WDGZ845WmWXLaKJNMbbgw7Z`。本番切替は対象SHAと検証結果を確認してから実施します。GitHub ActionsはNode22でinstall、test、lint、build、typecheckを行います。
+公開時は対象プロジェクトと作業ブランチのテスト結果を照合し、確認したコミットだけを既存の `main` に反映します。Vercelの本番デプロイと既存URLの両方で反映を確かめます。復旧が必要な場合は、Vercelで直前の確認済みデプロイを選び、公開先と表示を再確認します。Gitでは既存の履歴を保つ修正コミットを作成し、次回の自動割り当ての状態も確認します。

@@ -1,7 +1,7 @@
 // Verify a public production release without credentials, form requests, or notifications.
 import { strict as assert } from "node:assert";
 import { createRequire } from "node:module";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, writeFile, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 
@@ -63,7 +63,7 @@ async function fetchRoutes() {
     const resp=await fetch(origin+"/optics/"+file,{redirect:"error",signal:AbortSignal.timeout(18000)});
     assert.ok(resp.ok);
     const bytes=Buffer.from(await resp.arrayBuffer());
-    const contents=await import("node:fs/promises").then(fs=>fs.readFile("public/optics/"+file));
+    const contents=await readFile("public/optics/"+file);
     assert.ok(bytes.equals(contents),"Asset differs from tested commit: "+file);
     results.checks.push([file,resp.status,bytes.length]);
   }
@@ -74,7 +74,7 @@ async function capture(page,name) {
   const shown = await sharp(frame).resize({width:1200,withoutEnlargement:true}).webp({quality:89}).toBuffer();
   const digest = createHash("sha1").update("blob "+shown.length+"\0").update(shown).digest("hex");
   results.screenshots.push([name,digest]);
-  if(process.env.REVIEW_IMAGES!=="1")return;
+  if(process.env.REVIEW_IMAGES!=="1" || origin!==live)return;
   const data=shown.toString("base64");
   const file=name+".webp";
   console.log("ASSET",file,data.length,digest);
@@ -94,7 +94,7 @@ async function exercise(browser,lang,width,height) {
   });
   page.on("pageerror",()=>results.failures.push("page error "+lang+" "+width));
   page.on("response",res=>{if(res.status()>=400) results.failures.push([new URL(res.url()).pathname,res.status()]);});
-  const name="live-"+width+"-"+lang;
+  const name=(origin===live?"live-":"build-")+width+"-"+lang;
   const ready=async expected=>{
     await page.waitForURL(origin+expected);
     await page.locator("main h1").waitFor();
@@ -135,7 +135,7 @@ async function exercise(browser,lang,width,height) {
     assert.match(await page.locator(".notice").textContent(),/受付準備中|not open yet/);
     assert.equal(await page.locator("form,textarea,input").count(),0);
     assert.equal(await page.locator(".brief li").count(),5);
-    await capture(page,"live-"+width+next.replace("/","-")+"-contact");
+    await capture(page,(origin===live?"live-":"build-")+width+next.replace("/","-")+"-contact");
     results.actions.push(name);
   } finally {
     await page.close();

@@ -306,7 +306,7 @@ async function references(){
     const lines=await page.locator(".film-deck").evaluate(el=>Math.round(el.offsetHeight/parseFloat(getComputedStyle(el).lineHeight)));
     assert.equal(lines,name==="desktop"?2:3);
     const distance=await page.evaluate(()=>document.querySelector(".prologue").offsetHeight-document.querySelector(".film").offsetHeight);
-    for (const [key,position] of [["peek",.52],["turn",.89],["bridge",1.66]]){
+    for (const [key,position] of [["peek",.52],["turn",.78],["drop",.88],["exit",.995],["bridge",1.66]]){
       await page.evaluate(y=>scrollTo({top:y,behavior:"instant"}),distance*position);
       await page.waitForTimeout(220);
       await view(page,name+"-"+key,false,true,1000);
@@ -397,7 +397,7 @@ async function fallbackChecks(){
       await open(page,"/ja");
       await page.waitForSelector('.prologue[data-fallback="true"]');
       await page.evaluate(()=>scrollTo({top:40,behavior:"instant"}));
-      await page.waitForTimeout(150);
+      await page.waitForSelector('.prologue[data-entered="false"]');
       assert.equal(await page.locator(".prologue").getAttribute("data-entered"),"false");
       await page.locator(".film-title a").click({trial:true});
       await page.locator(".toggle-film").click();
@@ -618,7 +618,7 @@ async function journeys(lang,mobile){
 
 async function checkFilm(mobile) {
   const width=mobile?390:1440,height=mobile?844:900;
-  const page=await browser.newPage({viewport:{width,height},hasTouch:mobile,isMobile:mobile});
+  const page=await browser.newPage({viewport:{width,height},hasTouch:mobile,isMobile:mobile,reducedMotion:"no-preference"});
   observe(page);
   await check("film playback "+width,async()=>{
     await open(page,"/ja");
@@ -665,7 +665,9 @@ async function checkFilm(mobile) {
     await page.waitForFunction(()=>document.querySelector("video").paused);
     await page.evaluate(()=>scrollTo({top:0,behavior:"instant"}));
     await page.waitForFunction(()=>!document.querySelector("video").paused);
+    await page.waitForFunction(()=>document.querySelector("video").currentTime>.15);
     await page.emulateMedia({reducedMotion:"reduce"});
+    await page.waitForFunction(()=>matchMedia("(prefers-reduced-motion: reduce)").matches);
     await page.waitForFunction(()=>document.querySelector("video").paused);
     assert.equal(await page.locator(".toggle-film:visible").count(),0);
     console.log("FILM_OK",width,attrs.join(","));
@@ -680,7 +682,7 @@ async function resilience() {
       await open(page,"/ja");
       await page.waitForFunction(()=>!document.querySelector(".toggle-film"));
       await page.evaluate(()=>scrollTo({top:40,behavior:"instant"}));
-      await page.waitForTimeout(160);
+      await page.waitForSelector('.prologue[data-entered="false"][data-fallback="true"]');
       assert.equal(await page.locator(".prologue").getAttribute("data-entered"),"false");
       assert.match(await page.locator(".cinema").evaluate(e=>getComputedStyle(e).backgroundImage),/webp/);
       await page.locator(".film-title a").click();

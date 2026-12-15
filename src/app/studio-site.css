@@ -161,7 +161,7 @@ svg { flex-shrink: 0; stroke-width: 1.8; }
 .sapphire {
   width: 7.32%; aspect-ratio: 1; position: absolute; top: 37.39%; left: 69.48%;
   background: url("/optics/sapphire.webp") 0 0/1000% 1200% no-repeat;
-  opacity:calc(1 - var(--depart)); will-change: transform; filter: drop-shadow(0 6px 8px #00216b40);
+  opacity:clamp(0,calc(5 - var(--depart) * 5),1); will-change: transform; filter: drop-shadow(0 6px 8px #00216b40);
 }
 .aperture {
   position: absolute; left: 58.5%; top: 19.1%; width: 22%; height: 51.3%;
@@ -340,7 +340,7 @@ html[lang=en] .film-deck { max-width: 25em; letter-spacing: .01em; line-height: 
 /* Preserve the space for the print stack while the list is filtered. */
 @media (min-width:701px) {
   .catalogue .work-list { min-height:clamp(301px,28.4vw,516px); }
-  .work-page .prints { top:calc(var(--header) + min(11.8vw,214px)); }
+  .work-page .prints { top:calc(var(--header) + min(8.9vw,171px)); }
 }
 .featured { width: 45%; margin: .7em 0 1.1em 1.5vw; }
 .featured .prints { top: -4.75vw; width:50%; }
@@ -724,27 +724,30 @@ main { overflow: clip; }
   .guide-page { padding-top:calc(var(--header) + clamp(40px,3.1vw,78px)); }
   .guide-page h1 { font-size:clamp(2.55rem,4.42vw,5.1rem); line-height:1.29; margin-top:.28em; }
   .guide-page .guide-intro { margin:.8em 0; font-size:clamp(1rem,1.28vw,1.4rem); }
-  .guide-page .prisms { margin:.35vw 1vw .35vw; }
+  .guide-page .prisms { margin:.35vw .48vw .35vw; }
   .guide-page .is-expanded .stage-list { margin-bottom:2.45vw; }
   .guide-page .stage-list li { padding-inline:1.45vw; }
   .guide-page .stage-list li:first-child { padding-left:0; }
   .guide-page .stage-list li:last-child { padding-right:0; }
-  .guide-page .stage-list h2 { margin-bottom:.22em; line-height:1.4; }
+  .guide-page .stage-list h2 { margin-bottom:.22em; line-height:1.4; text-wrap:initial; }
   .guide-page .stage-list p { line-height:1.57; }
   .guide-page .prisms { position:relative; }
   .guide-page .prisms::before, .guide-page .prisms::after {
     position:absolute; content:""; top:54%; width:.7vw; aspect-ratio:1; border-radius:50%; background:var(--blue);
   }
-  .guide-page .prisms::before { left:32.5%; }
-  .guide-page .prisms::after { right:32.5%; }
+  .guide-page .prisms::before { left:32%; z-index:1; }
+  .guide-page .prisms::after { right:35%; z-index:1; }
 }
 @media (max-width:700px) {
   .work-page, .guide-page { padding-top:calc(var(--header) + 3.6vw); }
   .guide-page h1 { margin:.37em 0 .48em; }
+  html[lang=ja] .guide-page h1 { font-size:clamp(1.86rem,8.67vw,3.4rem); }
   .guide-intro { margin:.9em 0 1.4em; font-size:clamp(.89rem,3.39vw,1.1rem); }
   .is-expanded .stage-list li { padding-block:.86rem; }
   .stage-list p { font-size:clamp(.88rem,3.5vw,1.1rem); }
-  .work-page .filters { margin-bottom:5.25vw; }
+  .work-page .filters { margin-bottom:6.65vw; }
+  .work-page h1 { margin-bottom:.35em; }
+  .catalogue .work-list a { padding-block:.65em; }
 }
 
 @media (min-width:371px) and (max-width:534px) {
@@ -756,11 +759,25 @@ main { overflow: clip; }
     margin-top:.456em;
     margin-bottom:.478em;
   }
-  html[lang=ja] .film h1 span:last-child { letter-spacing:.067em; }
-  html[lang=ja] .film-deck { letter-spacing:.027em; }
+  html[lang=ja] .film h1 > span:last-child { letter-spacing:.067em; }
+  html[lang=ja] .film-deck { margin-top:-.16em; letter-spacing:.024em; }
   .studio-name { letter-spacing:.22em; }
-  .film-title .line-link { margin-top:1.29em; letter-spacing:.056em; }
+  .film-title .line-link { margin-top:1.38em; letter-spacing:.056em; }
 }
 @media (prefers-reduced-motion: reduce) {
   .cinema video { visibility:hidden; }
+}
+
+@media (min-width:961px) {
+  .work-page, .services-page, .contact-page { padding-top:calc(var(--header) + clamp(42px,3.2vw,76px)); }
+  .service-intro .arch { width:122%; margin:-2.2vw 0 -2vw -10%; }
+  .case-page { padding-top:calc(var(--header) + 2.2vw); }
+  .case-intro h1 { font-size:clamp(2.1rem,4.43vw,4.9rem); }
+  .full-sheet .notice { font-size:clamp(1.02rem,1.76vw,1.75rem); margin-block:1.38em 2.35em; }
+  .full-sheet .paperweight { width:min(65%,1200px); bottom:4vw; }
+  .full-sheet .template-actions { gap:4.6vw; }
+  .full-sheet .template-actions .line-link { font-size:clamp(1.02rem,1.94vw,2.15rem); }
+  .sheet-copy { max-width:56%; }
+  .full-sheet .sheet-copy { max-width:50%; }
+  html[lang=en] .full-sheet h1 { font-size:clamp(2.4rem,4.18vw,4.76rem); }
 }

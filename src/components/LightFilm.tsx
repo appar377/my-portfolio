@@ -25,7 +25,7 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
     const video = film.current;
     const ball = sapphire.current;
     const meter = progress.current;
-    if (!root || !video || !ball || !meter) return;
+    if (!root || !video || !ball) return;
     const portrait = matchMedia(tallQuery);
     const reduced = matchMedia("(prefers-reduced-motion: reduce)");
     let active = true;
@@ -33,15 +33,18 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
     let playRequest = 0;
     let request = 0;
     let previous = -1;
+    let lastPreference = reduced.matches;
     let lastFrame = -1;
     let scroll = 0;
     let depart = 0;
+    let landingX = 0, landingY = 0, landingSize = 1;
     let x = 0, y = 0, mouseX = 0, mouseY = 0;
     let dirty = true;
 
     const draw = () => {
       request = 0;
       if (!active) return;
+      if (lastPreference !== reduced.matches) loadSource();
       const quiet = reduced.matches || blocked;
       if (dirty) {
         dirty = false;
@@ -49,22 +52,42 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
         const extra = bounds.height - (root.firstElementChild as HTMLElement).offsetHeight;
         const anchored = !quiet && extra > 1;
         scroll = anchored ? clamp(-bounds.top / extra) : 0;
-        depart = anchored ? ease((-bounds.top-extra)/(bounds.height*.235)) : 0;
+        // The camera is stationary at the end of the zoom. Fly the sphere
+        // towards the exact start of the glass rail on the following spread.
+        depart = anchored ? ease((scroll-.79)/.21) : 0;
+        if (depart > 0) {
+          const camera = ball.parentElement!;
+          const portraitFilm = portrait.matches;
+          const scale = portraitFilm ? 1.361 : 1.477;
+          const box = camera.offsetWidth * scale;
+          const height = camera.offsetHeight * scale;
+          const edge = portraitFilm && innerWidth<=960 ? 1.35 : 1;
+          const railX = (edge === 1 ? .532 : .5682) * bounds.width;
+          const railY = (root.firstElementChild as HTMLElement).offsetHeight + bounds.width * edge * .074;
+          const originX = portraitFilm ? .63 : .695;
+          const originY = portraitFilm ? .68 : .45;
+          const left = camera.offsetLeft + camera.offsetWidth*originX - box*originX - camera.offsetWidth*(portraitFilm ? .05 : .06);
+          const top = camera.offsetTop + camera.offsetHeight*originY - height*originY - camera.offsetHeight*(portraitFilm ? .09 : .02);
+          const diameter = box * (portraitFilm ? .1644 : .0732);
+          landingX = (railX - left - box*(portraitFilm ? .6195 : .6948))/diameter*100 - 50;
+          landingY = (railY - top - height*(portraitFilm ? .6391 : .3739))/diameter*100 - 50;
+          landingSize = bounds.width * edge * .069 / diameter;
+        }
         root.style.setProperty("--depart", depart.toFixed(4));
         const near = ease(scroll/.93);
         const peek = ease((scroll-.10)/.56);
         root.style.setProperty("--approach", near.toFixed(4));
         root.style.setProperty("--peek", peek.toFixed(4));
-        root.style.setProperty("--turn", ease((scroll-.42)/.42).toFixed(4));
-        root.style.setProperty("--dissolve", ease((scroll-.29)/.37).toFixed(4));
+        root.style.setProperty("--turn", ease((scroll-.47)/.35).toFixed(4));
+        root.style.setProperty("--dissolve", ease((scroll-.34)/.18).toFixed(4));
         root.style.setProperty("--bend", (Math.sin(scroll*Math.PI)*.94).toFixed(4));
         root.style.setProperty("--wash", ease((scroll-.62)/.38).toFixed(4));
-        root.dataset.entered = String(scroll > .58);
+        root.dataset.entered = String(scroll > .50);
       }
       const t = quiet ? 0 : (video.currentTime % 12) / 12;
       const index = Math.floor(t*120) % 120;
       const delta = Math.abs(mouseX-x) + Math.abs(mouseY-y);
-      if (delta > .001 || previous !== scroll+depart || lastFrame !== index) {
+      if (delta > .001 || previous !== scroll+depart || lastFrame !== index || (!quiet && !video.paused)) {
         x = quiet ? 0 : x+(mouseX-x)*.10;
         y = quiet ? 0 : y+(mouseY-y)*.10;
         root.style.setProperty("--look-x", x.toFixed(3));
@@ -73,15 +96,17 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
         const i = Math.floor(sample);
         const values = orbit[i].map((v, axis) => v + (orbit[i+1][axis]-v)*(sample-i));
         const travel = ease((scroll-.08)/.76);
-        const shiftX = values[0]*50 - travel*125 + x*13 + depart*16;
-        const shiftY = values[1]*50 + travel*90 + y*11 + depart*72;
-        const z = 1 + values[2]/740 + travel*.1;
+        const drift = 1 - depart;
+        const shiftX = (values[0]*50 - travel*125 + x*13) * drift
+          + landingX * depart - Math.sin(depart*Math.PI)*12;
+        const shiftY = (values[1]*50 + travel*90 + y*11) * drift + landingY * depart;
+        const z = (1 + values[2]/740 + travel*.1) * drift + landingSize * depart;
         ball.style.transform = `translate3d(${shiftX.toFixed(2)}%,${shiftY.toFixed(2)}%,0) scale(${z.toFixed(4)})`;
         ball.style.backgroundPosition = `${(index%10)/9*100}% ${Math.floor(index/10)/11*100}%`;
         previous = scroll+depart;
         lastFrame = index;
       }
-      meter.style.transform = `scaleX(${t})`;
+      if (meter) meter.style.transform = `scaleX(${t})`;
       if ((!video.paused && visible && !document.hidden) || (!quiet && delta>.001)) queue();
     };
     const queue = () => { if (!request && active) request = requestAnimationFrame(draw); };
@@ -111,6 +136,7 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
     };
     const loadSource = () => {
       if (!active) return;
+      lastPreference = reduced.matches;
       if (!reduced.matches) {
         const src = "/optics/" + (portrait.matches ? "tall" : "wide") + ".mp4";
         if (video.getAttribute("src") !== src) {
@@ -131,7 +157,10 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
       setFailed(true);
       setBlocked(true);
     };
-    const resize = new ResizeObserver(onScroll);
+    const resize = new ResizeObserver(() => {
+      if (lastPreference !== reduced.matches) loadSource();
+      else onScroll();
+    });
     observe.observe(root);
     resize.observe(root);
     root.addEventListener("pointermove", move, { passive: true });
