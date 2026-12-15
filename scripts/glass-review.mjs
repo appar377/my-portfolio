@@ -48,6 +48,7 @@ const results = {
   operations: [],
   accessibility: [],
   heroContrast: [],
+  printedContrast: [],
   external: [],
   errors: [],
   network: [],
@@ -302,6 +303,79 @@ async function heroContrast(page, path, width) {
   results.heroContrast.push({ path, width, readout });
   for (const { tag, ratio, minimum } of readout)
     assert.ok(ratio >= minimum, tag + " contrast " + ratio);
+}
+
+// Inspect the actual backgrounds under painted glyphs. A computed color alone
+// doesn't resolve gradients, translucent artwork or video posters in axe.
+async function printedContrast(page, path, width, visible) {
+  const boxes = await page.evaluate(() => {
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    const list = [];
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      const parent = node.parentElement;
+      if (!node.textContent.trim() || !parent || parent.closest(
+        "noscript,script,style,svg,.sr-only,.skip-link,[hidden],[aria-hidden=true]")) continue;
+      const style = getComputedStyle(parent);
+      if (style.visibility !== "visible") continue;
+      const color = style.color.match(/[0-9.]+/g).map(Number);
+      const size = parseFloat(style.fontSize);
+      const large = size >= 24 || (Number(style.fontWeight) >= 700 && size >= 18.67);
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      for (const r of range.getClientRects()) {
+        if (r.width < 1 || r.height < 1) continue;
+        list.push({
+          label: node.textContent.trim().slice(0, 32),
+          box: [Math.floor(r.left + scrollX), Math.floor(r.top + scrollY),
+            Math.ceil(r.right + scrollX), Math.ceil(r.bottom + scrollY)],
+          color, min: large ? 3 : 4.5,
+        });
+      }
+    }
+    return list;
+  });
+  const hide = await page.addStyleTag({
+    content: "body,body *{-webkit-text-fill-color:transparent!important;text-decoration-color:transparent!important}",
+  });
+  let hidden;
+  try {
+    hidden = await page.screenshot({ type: "png", fullPage: true, animations: "disabled" });
+  } finally {
+    await hide.evaluate((el) => el.remove());
+  }
+  const raster = (file) => sharp(file).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const [ink, base] = await Promise.all([raster(visible), raster(hidden)]);
+  const { height } = base.info;
+  assert.equal(base.info.width, width);
+  assert.equal(ink.data.length, base.data.length);
+  const gamma = Array.from({ length: 256 }, (_, i) => {
+    const v = i / 255;
+    return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4;
+  });
+  const luminance = (r, g, b) => .05 + .2126 * gamma[r] + .7152 * gamma[g] + .0722 * gamma[b];
+  const readout = [];
+  for (const { label, box: [left, top, right, bottom], color, min } of boxes) {
+    const fg = luminance(...color);
+    let ratio = 21, samples = 0;
+    for (let y = Math.max(0, top); y < Math.min(bottom, height); y++) {
+      for (let x = Math.max(0, left); x < Math.min(right, width); x++) {
+        const n = 3 * (y * width + x);
+        const delta = Math.abs(ink.data[n] - base.data[n]) +
+          Math.abs(ink.data[n+1] - base.data[n+1]) + Math.abs(ink.data[n+2] - base.data[n+2]);
+        if (delta < 36) continue;
+        const bg = luminance(base.data[n], base.data[n+1], base.data[n+2]);
+        ratio = Math.min(ratio, Math.max(fg, bg) / Math.min(fg, bg));
+        samples++;
+      }
+    }
+    if (samples > 0) readout.push({ label, min, ratio: Math.floor(ratio * 100) / 100, samples });
+  }
+  const misses = readout.filter((s) => s.ratio < s.min);
+  const lowest = Math.min(...readout.map((s) => s.ratio));
+  console.log("PRINT", path, width, readout.length, lowest, JSON.stringify(misses.slice(0, 4)));
+  results.printedContrast.push({ path, width, lowest, readout });
+  assert.ok(readout.length > 7 && !misses.length, "Contrast " + path + " " + width + " " + JSON.stringify(misses.slice(0, 3)));
 }
 
 async function audit(page, path, width) {
@@ -760,7 +834,10 @@ async function layouts(width, height) {
             path === "/en/creations" ||
             path === "/en/contact")) ||
         (home && width === 768);
-      if (print || stream) await view(page, name, true, stream, width === 1440 ? 930 : width);
+      if (print || stream) {
+        const frame = await view(page, name, true, stream, width === 1440 ? 930 : width);
+        if (print) await check("pixel contrast " + width + path, () => printedContrast(page, path, width, frame));
+      }
       if (home) await check("home contrast " + width + path, () => heroContrast(page, path, width));
       await check("dimensions " + width + path, () =>
         verifyLayout(page, path, width, results.layouts),
@@ -1648,6 +1725,9 @@ try {
     audits: accessibility.length,
     contrast: accessibility.reduce((sum, t) => sum + t.contrast, 0),
     incomplete: [...new Set(accessibility.flatMap((t) => t.incomplete.map((r) => r[0])))],
+    printScreens: results.printedContrast.length,
+    printLines: results.printedContrast.reduce((sum, page) => sum + page.readout.length, 0),
+    printMinimum: Math.min(...results.printedContrast.map((page) => page.lowest)),
     heroSamples: results.heroContrast.length,
     minContrast: Math.min(...results.heroContrast.flatMap((t) => t.readout.map((v) => v.ratio))),
     operations: operations.filter((t) => !t.startsWith("layout") && !t.startsWith("boundary"))
@@ -1678,6 +1758,7 @@ try {
     accessibility.length !== routes.length * 2 ||
     boundaries.length !== 78 ||
     results.heroContrast.length !== 52 ||
+    results.printedContrast.length !== routes.length * 2 ||
     external.length !== 1
   )
     process.exitCode = 1;

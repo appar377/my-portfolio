@@ -78,7 +78,7 @@ export async function gallery(summary, paths, regions) {
     <section id="checks"><h2>05　検証記録</h2>
     <p>Chrome ${summary.browser}　/　表示 ${summary.layouts}件　/　境界幅 ${summary.boundaries}件　/　言語切替 ${summary.toggles}件　/　自動アクセシビリティ検査 ${summary.audits}件</p>
     <p>失敗 ${summary.failures}件　/　ブラウザエラー ${summary.errors}件　/　検出した違反 ${summary.violations}件　/　意図しない通信 ${summary.network}件</p>
-    <p>自動で判定できなかった項目は ${summary.incomplete.join(", ") || "なし"}。動画の上の文字は別途、描画した画面の一部からコントラストを測っています。画面の全領域や実機を網羅する試験ではありません。</p>
+    <p>自動で判定できなかった項目は ${summary.incomplete.join(", ") || "なし"}。文字を表示した画像と隠した画像を比較し、${summary.printScreens}画面で文字の下の背景色から輝度比を算出しました。ヒーローは別途、動画の途中を含む${summary.heroSamples}通りの表示で測定しました。画面の全領域や実機を網羅する試験ではありません。</p>
     <p>実装 <code>${summary.sha}</code><br>比較元 <code>a185145ea6c5618fd673bff44744fc93d8346294 / optics/proofs</code></p>
     <nav>${link("results.json","検証データ")}<a href="#top">先頭へ</a></nav></section></html>`;
   await writeFile("review/index.html", report);
