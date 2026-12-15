@@ -65,6 +65,12 @@ async function test(width, height, lang) {
     if (req.method() !== "GET" || new URL(req.url()).origin !== origin)
       report.errors.push([tag, "unexpected request", req.method(), req.resourceType()]);
   });
+  page.on("response", (res) => {
+    if (res.request().isNavigationRequest()) timeline.push(["response", new URL(res.url()).pathname, res.status()]);
+  });
+  page.on("requestfailed", (req) => {
+    if (req.isNavigationRequest()) timeline.push(["navigation-failed", new URL(req.url()).pathname]);
+  });
   page.on("framenavigated", (f) => { if (f === page.mainFrame()) stamp("commit"); });
   page.on("domcontentloaded", () => stamp("DOM"));
   page.on("load", () => stamp("load"));
@@ -167,6 +173,18 @@ async function test(width, height, lang) {
     await page.waitForFunction(() => !document.querySelector(".story[data-depth]") &&
       !document.querySelector("video")?.getAttribute("src"));
     log.checks.push("reduced");
+    // Reach the directory through the visible site navigation, switch back
+    // to the starting language, then confirm the same page on a fresh load.
+    await page.evaluate(() => scrollTo({ top: 0, behavior: "instant" }));
+    await page.waitForFunction(() => scrollY === 0);
+    if (phone) await tap(".menu-toggle");
+    await tap((phone ? ".mobile-nav" : ".desktop-nav") + ' a[href="' + alt + '/creations"]');
+    await page.waitForURL(origin + alt + "/creations");
+    await page.waitForSelector(".work-page");
+    await tap(".site-header .language-switch a:not([aria-current])");
+    await page.waitForURL(origin + home + "/creations");
+    await page.waitForFunction((value) => document.documentElement.lang === value, lang);
+    log.checks.push("directory navigation");
     await open("/creations");
     await page.waitForSelector(".filters button:last-child");
     await tap(".filters button:last-child");
