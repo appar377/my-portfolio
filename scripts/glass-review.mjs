@@ -323,8 +323,8 @@ async function layouts(width,height) {
         path==="/ja/services"||path==="/ja/creations/business-web-mobile"||path==="/en/creations"||path==="/en/contact")
         ||home&&width===768;
       if(print||stream)await view(page,name,true,stream,width===1440?930:width);
-      if(home)await heroContrast(page,path,width);
-      await verifyLayout(page,path,width,results.layouts);
+      if(home)await check("home contrast "+width+path,()=>heroContrast(page,path,width));
+      await check("dimensions "+width+path,()=>verifyLayout(page,path,width,results.layouts));
       if(print){
         await audit(page,path,width);
         const next=(path.startsWith("/ja")?"/en":"/ja")+path.slice(3);
@@ -351,7 +351,7 @@ async function boundaries(){
         if(!suffix) {
           assert.equal(await page.locator(".toggle-film:visible").count(),0);
           assert.equal(await page.locator("video").getAttribute("src"),null);
-          await heroContrast(page,path,w);
+          await check("contrast "+w+path,()=>heroContrast(page,path,w));
         }
         await verifyLayout(page,path,w,results.boundaries);
       });

@@ -43,7 +43,9 @@ export default async function Detail({ params }: Props) {
         <header className="case-intro">
           <div>
             <p className="kicker">{work[locale].name}</p>
-            <h1><EndMark>{work[locale].headline}</EndMark></h1>
+            <h1>{ja && work.image === "car" ? (
+              <>在庫を探せる<span className="case-line">管理画面。</span>写真を送り直せる<span className="case-line"><EndMark>アプリ。</EndMark></span></>
+            ) : <EndMark>{work[locale].headline}</EndMark>}</h1>
           </div>
           <div className="case-photo"><WorkImage work={work} priority /></div>
         </header>

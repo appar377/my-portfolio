@@ -121,7 +121,7 @@ export const copy = {
       "All",
       "Business apps",
       "Automation",
-      "Web interfaces",
+      "Web UI",
       "Games"
     ],
     caseParts: [

@@ -35,6 +35,7 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
     let previous = -1;
     let lastFrame = -1;
     let scroll = 0;
+    let depart = 0;
     let x = 0, y = 0, mouseX = 0, mouseY = 0;
     let dirty = true;
 
@@ -47,6 +48,8 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
         const bounds = root.getBoundingClientRect();
         const extra = bounds.height - (root.firstElementChild as HTMLElement).offsetHeight;
         scroll = quiet ? 0 : clamp(-bounds.top / Math.max(1,extra));
+        depart = quiet ? 0 : ease((-bounds.top-extra)/(bounds.height*.235));
+        root.style.setProperty("--depart", depart.toFixed(4));
         const near = ease(scroll/.93);
         const peek = ease((scroll-.10)/.56);
         root.style.setProperty("--approach", near.toFixed(4));
@@ -59,7 +62,7 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
       const t = (video.currentTime % 12) / 12;
       const index = Math.floor(t*120) % 120;
       const delta = Math.abs(mouseX-x) + Math.abs(mouseY-y);
-      if (delta > .001 || previous !== scroll || lastFrame !== index) {
+      if (delta > .001 || previous !== scroll+depart || lastFrame !== index) {
         x = quiet ? 0 : x+(mouseX-x)*.10;
         y = quiet ? 0 : y+(mouseY-y)*.10;
         root.style.setProperty("--look-x", x.toFixed(3));
@@ -68,12 +71,12 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
         const i = Math.floor(sample);
         const values = orbit[i].map((v, axis) => v + (orbit[i+1][axis]-v)*(sample-i));
         const travel = ease((scroll-.08)/.76);
-        const shiftX = values[0]*50 - travel*151 + x*13;
-        const shiftY = values[1]*50 + travel*84 + y*11;
+        const shiftX = values[0]*50 - travel*125 + x*13 + depart*16;
+        const shiftY = values[1]*50 + travel*90 + y*11 + depart*72;
         const z = 1 + values[2]/740 + travel*.1;
         ball.style.transform = `translate3d(${shiftX.toFixed(2)}%,${shiftY.toFixed(2)}%,0) scale(${z.toFixed(4)})`;
         ball.style.backgroundPosition = `${(index%10)/9*100}% ${Math.floor(index/10)/11*100}%`;
-        previous = scroll;
+        previous = scroll+depart;
         lastFrame = index;
       }
       meter.style.transform = `scaleX(${t})`;
