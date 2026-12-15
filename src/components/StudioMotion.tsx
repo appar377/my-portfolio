@@ -80,6 +80,8 @@ function mountChapters(root: HTMLElement, surface: HTMLElement, layout: () => vo
       lock.style.removeProperty("--pin");
       lock.style.removeProperty("transform");
       lock.style.removeProperty("clip-path");
+      face.style.removeProperty("--arrival");
+      face.removeAttribute("data-travelling");
       face.style.removeProperty("--departure");
       face.style.removeProperty("transform");
       face.style.removeProperty("transform-origin");
@@ -127,7 +129,12 @@ function mountChapters(root: HTMLElement, surface: HTMLElement, layout: () => vo
       const exiting = flights[i + 1];
       const departure = exiting?.progress ?? (times[i + 1] || 0);
       const old = i < chapters.length - 1 && times[i + 1] === 1;
+      // During the passage, frame just the object. Make controls interactive
+      // only once the rest of the page has arrived around it.
+      const arrival = ease((times[i] - 0.626) / 0.165);
+      face.style.setProperty("--arrival", arrival.toFixed(4));
       face.style.setProperty("--departure", departure.toFixed(4));
+      face.toggleAttribute("data-travelling", arrival < 1 || departure > 0.04);
       if (arriving) {
         const { x, y, ratio, radius, progress: t } = arriving;
         // Cancel native translation only while looking through the lens.

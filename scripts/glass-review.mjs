@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { gallery } from "./review-index.mjs";
 import { waitForLanding } from "./contact-landing.mjs";
 import { strict as assert } from "node:assert";
 import { createRequire } from "node:module";
@@ -53,6 +54,8 @@ const results = {
   violations: [],
   failures: [],
   screenshots: [],
+  regions: {},
+  heroAnchors: {},
 };
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 results.browser = browser.version();
@@ -428,6 +431,7 @@ async function comparison(name, source, actual, w, h) {
           floor: [0, 920, w, h],
         };
   const diff = {};
+  results.regions[name] = {};
   for (const [label, [x0, y0, x1, y1]] of Object.entries(areas)) {
     let sum = 0,
       pixels = 0;
@@ -438,6 +442,9 @@ async function comparison(name, source, actual, w, h) {
           pixels++;
         }
     diff[label] = +(sum / pixels).toFixed(2);
+    results.regions[name][label] = {
+      bounds: [x0, y0, x1 - x0, y1 - y0], mean: diff[label],
+    };
   }
   console.log("REGIONS", name, JSON.stringify(diff));
 }
@@ -488,6 +495,7 @@ async function references() {
         return [q, ...[x, y, width, height].map(Math.round), getComputedStyle(target).fontSize];
       }),
     );
+    results.heroAnchors[name] = metrics;
     console.log("METRICS", name, JSON.stringify(metrics));
     const lines = await page
       .locator(".film-deck")
@@ -1202,6 +1210,60 @@ async function opticalNavigation(width, height, lang) {
   await page.close();
 }
 
+// The scripted station checks verify geometry. Drive the browser's physical
+// input path as well, reversing without lifting the finger in the first ring.
+async function manualScroll(width, height) {
+  const touch = width < 600;
+  const page = await browser.newPage({
+    viewport: { width, height }, isMobile: touch, hasTouch: touch, locale: "ja",
+    reducedMotion: "no-preference",
+  });
+  observe(page);
+  await check("native " + (touch ? "swipe" : "wheel") + " reversal", async () => {
+    await open(page, "/ja");
+    await page.waitForSelector(".story[data-depth]");
+    await page.waitForFunction(() => document.querySelector("video").currentTime > .08);
+    await page.locator("#work").evaluate((el) => scrollTo({
+      top: el.getBoundingClientRect().top + scrollY - innerHeight * .74, behavior: "instant",
+    }));
+    await page.waitForSelector('.passage[data-scene="0"]:not([hidden])');
+    const read = () => page.evaluate(() => {
+      const lens = document.querySelector(".passage");
+      return [scrollY, parseFloat(lens.style.getPropertyValue("--r")), lens.hidden];
+    });
+    const start = await read();
+    const session = touch ? await page.context().newCDPSession(page) : null;
+    const finger = async (type, y) => {
+      await session.send("Input.dispatchTouchEvent", {
+        type, touchPoints: y ? [{ id: 1, x: 160, y, radiusX: 4, radiusY: 4 }] : [],
+      });
+    };
+    if (touch) {
+      await finger("touchStart", 628);
+      for (const y of [598, 562, 502, 440, 388]) await finger("touchMove", y);
+    } else {
+      await page.mouse.move(width / 2, height / 2);
+      await page.mouse.wheel(0, 240);
+    }
+    const wait = (initial, direction) => page.waitForFunction(([position, r, sign]) => {
+      const lens = document.querySelector(".passage");
+      return !lens.hidden && (scrollY - position) * sign > 130 &&
+        (parseFloat(lens.style.getPropertyValue("--r")) - r) * sign > 10;
+    }, [initial[0], initial[1], direction]);
+    await wait(start, 1);
+    const during = await read();
+    if (touch) {
+      for (const y of [408, 451, 508, 559, 604]) await finger("touchMove", y);
+    } else await page.mouse.wheel(0, -216);
+    await wait(during, -1);
+    const reversed = await read();
+    if (touch) await finger("touchEnd");
+    console.log("INPUT", width, JSON.stringify([start, during, reversed]));
+    assert.ok(reversed[0] <= start[0] + 75 && reversed[0] > start[0] - 60);
+  });
+  await page.close();
+}
+
 async function fallbackLens(width, height) {
   const page = await browser.newPage({
     viewport: { width, height }, locale: "ja", hasTouch: width < 600, reducedMotion: "no-preference",
@@ -1311,6 +1373,8 @@ async function storyTurns(width, height, lang) {
           bottom: Math.round(rect.bottom),
           front: Math.round(front.getBoundingClientRect().top),
           topPage: target?.closest(".chapter")?.id,
+          readable: +getComputedStyle(front).getPropertyValue("--arrival"),
+          interactive: !front.hasAttribute("data-travelling"),
           departure: +style.getPropertyValue("--departure"),
           scale: +Math.hypot(matrix.a, matrix.b).toFixed(3),
           optics: gate.hidden ? "off" : gate.dataset.optics,
@@ -1341,12 +1405,16 @@ async function storyTurns(width, height, lang) {
       assert.ok(Math.abs(middle.focus[0] - width * 0.5) < width * .08, "Lens not centered");
       assert.ok(Math.abs(middle.focus[1] - height * 0.5) < height * .08, "Lens not centered");
       assert.equal(middle.overflow, 0);
+      assert.ok(middle.readable < 0.02 && !middle.interactive, "Part of a control visible inside the lens");
+      assert.ok(late.readable > .79, "Text must appear on approach");
       if (i > 0) {
         assert.ok(Math.abs(first.bottom - late.bottom) < 3, "Previous camera not held " + id);
         assert.ok(first.departure < middle.departure && middle.departure < late.departure, "Depth " + id);
       }
       marks.push([id, middle.optics, [first, middle, late].map((m) => Math.round(m.aperture)), middle.scale]);
       await moveTo(y);
+      const landed = await readPose(i);
+      assert.ok(landed.readable === 1 && landed.interactive, "Controls still hidden on arrival " + id);
       if (capture) await view(page, frame + id, false, lang === "ja", 940);
     }
     console.log("CHAPTERS", tag, JSON.stringify({ poses, marks }));
@@ -1457,6 +1525,7 @@ try {
     for (const lang of ["ja", "en"]) await storyTurns(w, h, lang);
   }
   for (const [w, h] of widths.slice(0, 2)) {
+    await manualScroll(w, h);
     await fallbackLens(w, h);
     for (const lang of ["ja", "en"]) await opticalNavigation(w, h, lang);
   }
@@ -1520,6 +1589,7 @@ try {
     network: network.length,
     external,
   };
+  await gallery(summary, suffixes, results.regions);
   console.log("REPORT", JSON.stringify(summary));
   for (const type of ["failures", "errors", "network", "violations"])
     for (const item of results[type].slice(0, 14))

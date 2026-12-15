@@ -15,6 +15,23 @@ await mkdir(dir, { recursive: true });
 
 async function still(page, tag) {
   const png = await page.screenshot({ path: dir + "/" + tag + ".png" });
+  if (tag.endsWith("-work") || tag.endsWith("-contact")) {
+    // A visible CSS aperture does not prove that the optical surface was painted.
+    // The top strip is well away from the central window on either aspect ratio.
+    const width = page.viewportSize().width;
+    const strip = await sharp(png).extract({
+      left: Math.round(width * .1), top: 42, width: Math.round(width * .8), height: 104,
+    }).removeAlpha().raw().toBuffer();
+    let sum = 0, squares = 0;
+    for (let n = 2; n < strip.length; n += 3) {
+      sum += strip[n];
+      squares += strip[n] ** 2;
+    }
+    const mean = sum / (strip.length / 3);
+    const spread = Math.sqrt(squares / (strip.length / 3) - mean ** 2);
+    console.log("WEBKIT_WALL", tag, Math.round(mean), Math.round(spread));
+    assert.ok(spread > 5 && mean > 56, "Missing texture at " + tag);
+  }
   if (process.env.REVIEW_IMAGES !== "1") return;
   const data = (await sharp(png).resize({ width: 900, withoutEnlargement: true })
     .webp({ quality: 88 }).toBuffer()).toString("base64");
@@ -34,7 +51,7 @@ async function test(width, height, lang) {
   const home = "/" + lang;
   const log = { tag, scenes: [], checks: [] };
   report.flows.push(log);
-  page.setDefaultTimeout(9000);
+  page.setDefaultTimeout(12000);
   page.on("pageerror", (e) => report.errors.push([tag, e.message.slice(0, 140)]));
   // Collect local requests without intercepting WebKit's byte-range media loads.
   // The runner never follows a remote link. Detect unexpected traffic.
@@ -44,6 +61,7 @@ async function test(width, height, lang) {
     timeline.push([event, url.pathname, url.hash]);
   };
   page.on("request", (req) => {
+    if (req.isNavigationRequest()) timeline.push(["request", new URL(req.url()).pathname]);
     if (req.method() !== "GET" || new URL(req.url()).origin !== origin)
       report.errors.push([tag, "unexpected request", req.method(), req.resourceType()]);
   });
@@ -94,7 +112,13 @@ async function test(width, height, lang) {
         return !gate.hidden && gate.dataset.scene === String(scene) && layer?.closest(".chapter")?.id === id;
       }, [id, i]);
       log.scenes.push([id, await page.locator(".passage").getAttribute("data-optics")]);
-      if (lang === "ja" && (i === 0 || i === 3)) await still(page, tag + "-" + id);
+      if (lang === "ja" && (i === 0 || i === 3)) {
+        // Let WebKit composite the GPU surface, then make sure it remains visible at rest.
+        await page.evaluate(() => new Promise((done) => requestAnimationFrame(() =>
+          requestAnimationFrame(() => requestAnimationFrame(() => done(true))))));
+        await page.waitForTimeout(190);
+        await still(page, tag + "-" + id);
+      }
     }
     await page.evaluate(() => scrollTo({ top: 0, behavior: "instant" }));
     await page.waitForFunction(() => document.querySelector(".passage").hidden && scrollY === 0);
@@ -119,6 +143,8 @@ async function test(width, height, lang) {
     await visible();
     const alt = lang === "ja" ? "/en" : "/ja";
     const switcher = '.site-footer .language-switch a:not([aria-current])';
+    await page.waitForFunction(([selector, href]) =>
+      document.querySelector(selector)?.getAttribute("href") === href, [switcher, alt + "#contact"]);
     assert.equal(await page.locator(switcher).getAttribute("href"), alt + "#contact");
     await page.locator(switcher).evaluate((el) =>
       el.scrollIntoView({ block: "center", behavior: "instant" }));
@@ -140,6 +166,7 @@ async function test(width, height, lang) {
     await page.waitForFunction(() => !document.querySelector(".story[data-depth]"));
     log.checks.push("reduced");
     await open("/creations");
+    await page.waitForSelector(".filters button:last-child");
     await tap(".filters button:last-child");
     await page.waitForFunction(() => document.querySelectorAll(".work-list a").length === 1);
     await tap(".work-list a");
@@ -154,7 +181,7 @@ async function test(width, height, lang) {
     console.log("WEBKIT_NAV", tag, JSON.stringify(timeline.slice(-14)));
     report.errors.push([tag, error.message.slice(0, 600), error.stack?.split("\n")
       .filter((line) => line.includes("webkit-review.mjs")).slice(0, 2)]);
-    await still(page, tag + "-failed").catch(() => {});
+    if (!page.isClosed()) await still(page, tag + "-failed").catch(() => {});
   } finally {
     console.log("WEBKIT", JSON.stringify(log));
     await page.close();

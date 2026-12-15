@@ -91,6 +91,7 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
         root.style.setProperty("--dissolve", ease((aim - 0.11) / 0.4).toFixed(4));
         root.style.setProperty("--bend", (Math.sin(aim * Math.PI) * 0.94).toFixed(4));
         root.dataset.entered = String(aim > 0.43);
+        root.toggleAttribute("data-inside", revealed > 0.24);
       }
       const t = quiet ? 0 : (video.currentTime % 12) / 12;
       const index = Math.floor(t * 120) % 120;
