@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { createRequire } from "node:module";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 const fromTools = createRequire(join(process.env.RUNNER_TEMP, "review/package.json"));
@@ -256,7 +256,10 @@ async function layoutPass(width, height) {
       await check("layout " + width + path, async () => {
         await open(page, path);
         await verifyLayout(page, path, width, results.layouts);
-        if (path.length === 3) await heroContrast(page, path, width);
+        if (path.length === 3) {
+          await heroContrast(page, path, width);
+          if (width === 768 && path === "/ja") await shot(page, "ja-top-768.jpg", false, true);
+        }
         if ([390,1440].includes(width)) {
           if (["/ja","/en"].includes(path)) {
             const tag = path.slice(1);
@@ -319,6 +322,7 @@ async function operations(lang, mobile) {
       await page.locator(".layers-toggle[aria-pressed=true]").waitFor();
       await page.waitForTimeout(700);
       assert.ok(Math.hypot(...(await state())[0].slice(7,-1).split(" ").map(Number).slice(4)) > 40);
+      await heroContrast(page,home+"-expanded",width);
       if (lang==="ja") await shot(page,"layers-" + width + ".jpg",false,true);
       await press(page.locator(".motion-toggle"));
       await page.waitForSelector("html[data-motion-paused]");
@@ -535,7 +539,24 @@ async function externalReview() {
   await page.close();
 }
 
+async function checkPublicBuild() {
+  let inspected = 0;
+  for (const dir of [".next/static", ".next/server/app"]) {
+    const files = await readdir(dir, { recursive: true, withFileTypes: true });
+    for (const file of files) {
+      if (!file.isFile() || (!/\.(html|rsc)$/.test(file.name) && !(dir === ".next/static" && file.name.endsWith(".js")))) continue;
+      const source = await readFile(join(file.parentPath, file.name), "utf8");
+      // Scan only the output served to visitors. The approved source is an archive.
+      assert.ok(!terms.test(source), "Review public copy in " + file.name);
+      inspected++;
+    }
+  }
+  assert.ok(inspected > routes.length);
+  console.log("Public files inspected", inspected);
+}
+
 try {
+  await check("public static HTML, RSC and client chunks", checkPublicBuild);
   for (const [w,h] of widths) await layoutPass(w,h);
   const page = await browser.newPage({baseURL:base,reducedMotion:"reduce"});
   observe(page);
@@ -546,6 +567,7 @@ try {
         await open(page,path);
         await verifyLayout(page,path,w,results.boundaries);
         assert.equal(await page.locator(".motion-toggle:visible").count(),0);
+        if (path.length === 3) await heroContrast(page, path+"-reduced", w);
       });
     }
   }
@@ -563,7 +585,9 @@ try {
     toggles:toggles.length,audits:accessibility.length,contrast:accessibility.reduce((sum,t) => sum + t.contrast, 0),
     incomplete:[...new Set(accessibility.flatMap(t => t.incomplete.map(r => r[0])))],
     incompletePaths:accessibility.filter(t => t.incomplete.length).map(t => t.width+t.path),
-    heroMin: results.heroContrast.map(t => [t.width+t.path,Math.min(...t.readout.map(v => v.ratio))]),
+    heroSamples: results.heroContrast.length,
+    heroMin: Math.min(...results.heroContrast.flatMap(t => t.readout.map(v => v.ratio))),
+    heroTablet: results.heroContrast.filter(t => t.width === 768).map(t => [t.path,Math.min(...t.readout.map(v => v.ratio))]),
     operations:operations.filter(t=>!t.startsWith("layout")&&!t.startsWith("boundary")).length,
     screenshots:results.screenshots.length,errors:errors.length,failures:failures.length,violations:violations.length,network:network.length,external,
   };
@@ -572,5 +596,5 @@ try {
   console.log("STUDIO_CONTRAST",JSON.stringify(accessibility.filter(r=>r.incomplete.length).slice(0,2)));
   console.log("STUDIO_LAYOUT",JSON.stringify([...layouts,...boundaries].filter(l=>l.clipped.length||l.delta||l.headLines>2).slice(0,4)));
   if (failures.length || violations.length || errors.length || network.length ||
-    results.heroContrast.length !== 8 || external.length !== 6 || layouts.length !== 136 || toggles.length !== 68 || accessibility.length !== 68 || boundaries.length !== 60) process.exitCode = 1;
+    results.heroContrast.length !== 32 || external.length !== 6 || layouts.length !== 136 || toggles.length !== 68 || accessibility.length !== 68 || boundaries.length !== 60) process.exitCode = 1;
 }

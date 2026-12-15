@@ -135,8 +135,11 @@ html[lang="en"] .hero h1 { font-size: clamp(2.45rem, 4.28vw, 4.125rem); line-hei
 html[lang="en"] .hero-description { max-width: 29em; line-height: 1.67; }
 .sculpture { width: 106%; margin-left: -2%; }
 .wave-field { pointer-events: none; position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: -1; }
-.sculpture-art { position: relative; }
-.sculpture-art { width: 100%; overflow: visible; }
+/* Keep the moving highlight outside the copy column, including narrow tablets. */
+@media (min-width: 761px) {
+  .wave-field { mask-image: linear-gradient(90deg, #000 0%, #0002 9%, #0002 56%, #000 65%); }
+}
+.sculpture-art { position: relative; width: 100%; overflow: visible; }
 .sculpture .float { transform: translateY(var(--drift, 0)); }
 .motion-controls {
   position: absolute;
