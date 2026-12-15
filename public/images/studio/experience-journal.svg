@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="320" viewBox="0 0 560 320">
+  <defs>
+    <pattern id="grain" x="0" y="0" width="4" height="4" patternUnits="userSpaceOnUse">
+      <circle cx="1" cy="1" r=".6" fill="#071f24" opacity=".15"/>
+    </pattern>
+    <linearGradient id="paper" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#c5d5f1"/><stop offset="1" stop-color="#788fbd"/>
+    </linearGradient>
+  </defs>
+  <rect width="560" height="320" fill="url(#paper)"/>
+  <circle cx="280" cy="162" r="136" fill="#eae1c9"/>
+  <path d="M0 267L560 99V320H0" fill="#6d83b1"/>
+  <path d="M0 301L560 133V320H0" fill="#4f6890"/>
+  <g transform="translate(267 166) rotate(-14)">
+    <rect x="-105" y="-108" width="218" height="242" rx="14" fill="#273c59" opacity=".55"/>
+    <rect x="-115" y="-120" width="216" height="246" rx="12" fill="#143549"/>
+    <rect x="-109" y="-115" width="205" height="235" rx="10" fill="#dbd7c5"/>
+    <rect x="-115" y="-126" width="216" height="237" rx="12" fill="#224e62"/>
+    <path d="M-87-125V111" stroke="#649195" stroke-width="3"/>
+    <rect x="-54" y="-84" width="122" height="132" rx="2" fill="#fbf1d7"/>
+    <path d="M-44-74H58V20H-44Z" fill="#99bdd6"/>
+    <circle cx="27" cy="-45" r="16" fill="#ffe29d"/>
+    <path d="M-44-16L-7-49L58 17V20H-44Z" fill="#456975"/>
+    <path d="M-44 20L58-27V20Z" fill="#235044"/>
+    <path d="M44 111V140L55 133L67 140V111" fill="#ee7456"/>
+    <path d="M-28 76H39" stroke="#fccea3" stroke-width="3"/>
+  </g>
+  <g transform="translate(437 73) rotate(24)">
+    <path d="M-7 0L0-24L7 0V177H-7Z" fill="#fff1ce"/>
+    <path d="M-7 0H7V164H-7Z" fill="#ed835e"/>
+    <path d="M-3-14L0-24L3-14Z" fill="#203750"/>
+  </g>
+  <rect width="560" height="320" fill="url(#grain)"/>
+</svg>

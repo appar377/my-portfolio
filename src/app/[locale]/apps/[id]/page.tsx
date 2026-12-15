@@ -2,105 +2,70 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, ArrowUpRight } from "lucide-react";
+import { ArrowLeft, ExternalLink } from "lucide-react";
 import type { Locale } from "@/i18n/routing";
 import { setPageLocale } from "@/i18n/page-locale";
-import { appProjects, appStatusLabels, appUsageLinks } from "@/content/apps";
-import { PageIntro, Tags } from "@/components/PortfolioUI";
+import { appProjects, productNotice, appUsageLinks } from "@/content/apps";
+import { ProductArt } from "@/components/Products";
+import { Tags } from "@/components/PortfolioUI";
+
 type Props = { params: Promise<{ locale: Locale; id: string }> };
+
 export function generateStaticParams() {
-  return appProjects.map((app) => ({ id: app.id }));
+  return appProjects.map(({ id }) => ({ id }));
 }
+
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { locale, id } = await params;
-  const app = appProjects.find((app) => app.id === id);
-  return {
-    title: app?.name[locale] ?? "App",
-    description: app?.summary[locale],
-  };
+  const app = appProjects.find((entry) => entry.id === id);
+  if (!app) notFound();
+  return { title: app.name[locale], description: app.summary[locale] };
 }
+
 export default async function AppDetail({ params }: Props) {
   const { id } = await params;
   const locale = await setPageLocale(params);
-  const app = appProjects.find((app) => app.id === id);
+  const ja = locale === "ja";
+  const app = appProjects.find((item) => item.id === id);
   if (!app) notFound();
+  const released = app.status === "published";
   return (
-    <div className="page-width app-detail">
-      <PageIntro
-        eyebrow={`APP / ${app.category.toUpperCase()}`}
-        title={app.name[locale]}
-        body={app.summary[locale]}
-      >
-        <span className="app-status">
-          {appStatusLabels[app.status][locale]}
-        </span>
-      </PageIntro>
-      <Link className="text-link" href={`/${locale}/apps`}>
-        <ArrowLeft size={17} aria-hidden="true" />
-        {locale === "ja" ? "アプリ一覧へ" : "Back to apps"}
+    <article className="page-width inner-page case-page product-page">
+      <Link className="text-link back" href={`/${locale}/apps`}>
+        <ArrowLeft aria-hidden="true" />{ja ? "自社プロダクト一覧へ" : "All products"}
       </Link>
-      <div className="detail-layout">
-        <section>
-          <h2>{locale === "ja" ? "できること" : "Features"}</h2>
-          <ul className="app-features">
-            {app.features.map((f) => (
-              <li key={f.en}>{f[locale]}</li>
-            ))}
-          </ul>
-        </section>
-        <aside className="detail-sidebar">
-          <h2>{locale === "ja" ? "使用技術" : "Technologies"}</h2>
-          <Tags items={app.technologies} />
-          <div className="actions">
-            {appUsageLinks(app).map((link) => (
-              <a
-                key={link.url}
-                className="text-link"
-                href={link.url}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                {link.label[locale]}
-                <ArrowUpRight size={17} aria-hidden="true" />
-              </a>
-            ))}
-          </div>
-          {app.status !== "published" && (
-            <p>
-              {locale === "ja"
-                ? "現在利用できるアプリではありません。"
-                : "This app is not currently available for use."}
-            </p>
-          )}
-        </aside>
-      </div>
-      <section className="app-screens">
-        <h2>{locale === "ja" ? "画面" : "Screens"}</h2>
+      <header className="detail-hero">
+        <div>
+          <p className="field">{productNotice(app, locale)}</p>
+          <h1>{app.name[locale]}</h1>
+          <p className="lead">{app.summary[locale]}</p>
+          {appUsageLinks(app).map((link) => (
+            <a key={link.url} className={link.kind === "source" ? "text-link" : "button"}
+              href={link.url} target="_blank" rel="noopener noreferrer">
+              {link.label[locale]}<ExternalLink aria-hidden="true" />
+            </a>
+          ))}
+        </div>
         {app.screens.length ? (
           app.screens.map((screen) => (
             <figure key={screen.src}>
-              <Image
-                src={screen.src}
-                width={screen.width}
-                height={screen.height}
-                alt={screen.caption[locale]}
-                sizes="(max-width: 1440px) 100vw, 1400px"
-              />
-              <figcaption>{screen.caption[locale]}</figcaption>
+              <Image src={screen.src} width={screen.width} height={screen.height} alt={app.name[locale]} sizes="(max-width: 800px) 100vw, 50vw" />
+              <figcaption className="note">{screen.caption[locale]}</figcaption>
             </figure>
           ))
-        ) : (
-          <p>
-            {locale === "ja"
-              ? "公開できる画面は準備中です。"
-              : "Screens are being prepared for publication."}
-          </p>
-        )}
-      </section>
-      <section className="app-background">
-        <h2>{locale === "ja" ? "つくった背景" : "Background"}</h2>
-        <p>{app.background[locale]}</p>
-      </section>
-    </div>
+        ) : <ProductArt id={id} />}
+      </header>
+      <div className="case-body">
+        <section>
+          <h2>{ja ? "プロダクトの背景" : "Background"}</h2>
+          <p>{app.background[locale]}</p>
+          {!!app.technologies.length && <Tags items={app.technologies} />}
+        </section>
+        <section>
+          <h2>{released ? (ja ? "できること" : "Features") : (ja ? "開発中の機能" : "Planned features")}</h2>
+          <ul>{app.features.map((feature) => <li key={feature.en}>{feature[locale]}</li>)}</ul>
+        </section>
+      </div>
+    </article>
   );
 }

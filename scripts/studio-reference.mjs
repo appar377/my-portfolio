@@ -5,15 +5,6 @@ import { join } from "node:path";
 
 const fromTools = createRequire(join(process.env.RUNNER_TEMP, "review/package.json"));
 const { chromium } = fromTools("playwright-core");
-// The GitHub connector returns text logs but cannot stream bytes from an artifact zip.
-// Send bounded chunks of these public-only, digest-checked review assets once.
-function emitPreview(name, bytes) {
-  const data = bytes.toString("base64");
-  for (let offset = 0; offset < data.length; offset += 6400) {
-    console.log("STUDIO_REVIEW", name, offset, data.slice(offset, offset + 6400));
-  }
-}
-
 const origin = "https://my-portfolio-seven-sooty-62.vercel.app";
 const expected = {
   "automation.webp": "a436eb4cc6c03fa446821dd220c859dcc23e55fa",
@@ -41,8 +32,7 @@ try {
       await Promise.all([...document.images].map(img => { img.loading = "eager"; return img.decode(); }));
     });
     await page.waitForTimeout(450);
-    const jpeg = await page.screenshot({ type: "jpeg", quality: 82, path: "review/before-" + width + ".jpg" });
-    emitPreview("before-" + width + ".jpg", jpeg);
+    await page.screenshot({ type: "jpeg", quality: 82, path: "review/before-" + width + ".jpg" });
   }
 
   // Only public editorial images from the current site. Verify the deployment digest before reuse.
@@ -53,7 +43,6 @@ try {
         createHash("sha1").update(bytes).digest("hex") !== sha) {
       throw new Error("Public asset does not match deployment: " + file);
     }
-    emitPreview(file, bytes);
   }
   await writeFile("review/reference.json", JSON.stringify({ origin, images: expected }, null, 2));
 } finally {

@@ -1,10 +1,7 @@
-import { portfolioCopy, blogNavigationCopy } from "./portfolio-copy";
-
 export const navigationItems = [
-  { path: "creations", label: portfolioCopy.global.nav.work },
-  { path: "services", label: portfolioCopy.global.nav.services },
-  { path: "about", label: portfolioCopy.global.nav.about },
-  { path: "apps", label: { ja: "アプリ", en: "Apps" } },
-  { path: "blog", label: blogNavigationCopy.nav.blog },
-  { path: "contact", label: portfolioCopy.global.nav.contact },
+  { path: "services", label: { ja: "できること", en: "Services" } },
+  { path: "creations", label: { ja: "開発事例", en: "Client work" } },
+  { path: "apps", label: { ja: "自社プロダクト", en: "Products" } },
+  { path: "about", label: { ja: "スタジオ", en: "Studio" } },
+  { path: "contact", label: { ja: "ご相談", en: "Enquiries" } },
 ] as const;

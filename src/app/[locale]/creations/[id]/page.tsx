@@ -1,97 +1,87 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, ArrowRight } from "lucide-react";
+import { ArrowLeft, MoveRight } from "lucide-react";
 import type { Locale } from "@/i18n/routing";
 import { setPageLocale } from "@/i18n/page-locale";
-import { siteCopy } from "@/content/site";
-import { portfolioCopy } from "@/content/portfolio-copy";
-import { findDisplayWork, findNextWork } from "@/content/work-copy";
+import { brandCopy } from "@/content/brand";
+import { caseFor } from "@/content/case-studies";
+import { displayWorkCases, findDisplayWork, findNextWork } from "@/content/work-copy";
 import { ContactCallout, Tags, WorkGraphic } from "@/components/PortfolioUI";
 
 type Props = { params: Promise<{ locale: Locale; id: string }> };
+
+export function generateStaticParams() {
+  return displayWorkCases.map(({ id }) => ({ id }));
+}
+
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { locale, id } = await params;
   const work = findDisplayWork(id);
-  return {
-    title: work?.title[locale] ?? "Work",
-    description: work?.summary[locale],
-  };
+  if (!work) notFound();
+  return { title: work.title[locale], description: caseFor(id).result[locale] };
 }
+
 export default async function CreationDetail({ params }: Props) {
   const { id } = await params;
   const locale = await setPageLocale(params);
   const work = findDisplayWork(id);
   if (!work) notFound();
+  const ja = locale === "ja";
+  const study = caseFor(id);
   const next = findNextWork(id);
-  const copy = work.copy;
-  const labels = portfolioCopy.project_template;
-  const c = siteCopy[locale];
-  const heroSummary = copy.overview[locale];
   return (
-    <div className="page-width project-page">
-      <header className="detail-intro">
-        <div className="detail-copy">
-          <p className="breadcrumbs">
-            {portfolioCopy.global.nav.work[locale]} / {copy.title[locale]}
-          </p>
-          <Link className="text-link detail-back" href={`/${locale}/creations`}>
-            <ArrowLeft size={17} aria-hidden="true" />
-            {c.back}
-          </Link>
-          <h1>{copy.title[locale]}</h1>
-          <p className="lead">{heroSummary}</p>
-          <Tags items={copy.stack} />
-          <p className="project-meta">
-            {work.kind[locale]} · {work.period[locale]}
-          </p>
+    <>
+      <article className="page-width inner-page case-page">
+        <Link className="text-link back" href={`/${locale}/creations`}>
+          <ArrowLeft aria-hidden="true" />{ja ? "開発事例一覧へ" : "All case studies"}
+        </Link>
+        <header className="detail-hero">
+          <div>
+            <p className="field">{study.field[locale]}</p>
+            <h1>{work.title[locale]}</h1>
+            <p className="lead">{study.challenge[locale]}</p>
+          </div>
+          <WorkGraphic id={id} detail />
+        </header>
+        <p className="note">{brandCopy[locale].note}</p>
+        <div className="case-body">
+          <div>
+            <section>
+              <h2>{ja ? "担当した範囲" : "Our contribution"}</h2>
+              <p>{study.responsibility[locale]}</p>
+            </section>
+            <section>
+              <h2>{ja ? "実装したこと" : "What changed"}</h2>
+              <p>{study.result[locale]}</p>
+            </section>
+          </div>
+          <aside>
+            <dl>
+              <dt>{ja ? "制作区分" : "Engagement"}</dt>
+              <dd>{work.kind[locale]}</dd>
+              <dt>{ja ? "期間" : "Period"}</dt>
+              <dd>{work.period[locale]}</dd>
+              <dt>{ja ? "使用技術" : "Technologies"}</dt>
+              <dd><Tags items={work.technologies} /></dd>
+            </dl>
+          </aside>
         </div>
-        <WorkGraphic work={work} locale={locale} context="detail" />
-      </header>
-      <div className="detail-layout">
-        <div className="detail-content">
-          <section className="detail-section">
-            <h2>{labels.overview_heading[locale]}</h2>
-            <p>{copy.overview[locale]}</p>
-          </section>
-          <section className="detail-section">
-            <h2>{labels.role_heading[locale]}</h2>
-            <p>{copy.role[locale]}</p>
-            <ul
-              className="implementation-list"
-              aria-label={labels.implementation_heading[locale]}
-            >
-              {copy.sections.map((section) => (
-                <li key={section.title.en}>
-                  <strong>{section.title[locale]}</strong>
-                  <p>{section.body[locale]}</p>
-                </li>
-              ))}
-            </ul>
-          </section>
-        </div>
-        <aside className="detail-sidebar">
-          <h2>{locale === "ja" ? "プロジェクト情報" : "Project details"}</h2>
-          <dl>
-            <dt>{labels.implementation_heading[locale]}</dt>
-            <dd>{copy.role[locale]}</dd>
-            <dt>{labels.stack_heading[locale]}</dt>
-            <dd>{copy.stack.join(" · ")}</dd>
-          </dl>
-        </aside>
-      </div>
-      <section className="more-work">
-        <div>
-          <h2>{labels.next_heading[locale]}</h2>
-          <Link className="text-link" href={`/${locale}/creations/${next.id}`}>
-            {next.title[locale]}
-            <ArrowRight size={18} aria-hidden="true" />
-          </Link>
-        </div>
-        <WorkGraphic work={next} locale={locale} />
-      </section>
+        <details className="disclosure">
+          <summary>{ja ? "実装の詳細" : "Implementation details"}</summary>
+          {work.copy.sections.map((section) => (
+            <div key={section.title.en}>
+              <h3>{section.title[locale]}</h3>
+              <p>{locale === "ja" ? section.body.ja : section.body.en.replace(/^I /, "We ").replace(/^My /, "Our ")}</p>
+            </div>
+          ))}
+        </details>
+        <Link className="next-case" href={`/${locale}/creations/${next.id}`}>
+          <span>{ja ? "次の事例" : "Next case"}</span>
+          <strong>{next.title[locale]}</strong><MoveRight aria-hidden="true" />
+        </Link>
+      </article>
       <ContactCallout locale={locale} />
-      <p className="scope-note">{c.sourceUnavailable}</p>
-    </div>
+    </>
   );
 }

@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="320" viewBox="0 0 560 320">
+  <defs>
+    <pattern id="grain" x="0" y="0" width="4" height="4" patternUnits="userSpaceOnUse">
+      <circle cx="1" cy="1" r=".6" fill="#071f24" opacity=".15"/>
+    </pattern>
+    <linearGradient id="paper" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#e2deae"/><stop offset="1" stop-color="#9abd8e"/>
+    </linearGradient>
+  </defs>
+  <rect width="560" height="320" fill="url(#paper)"/>
+  <circle cx="280" cy="162" r="136" fill="#f7ecc1"/>
+  <path d="M0 260Q62 233 153 188T322 217Q482 271 560 174V320H0" fill="#698d63"/>
+  <path d="M0 227Q61 205 202 264T374 250Q464 174 560 227V320H0" fill="#245343"/>
+  <path d="M415 320C229 246 389 239 311 205C277 189 271 190 274 181C232 203 328 213 298 234C274 252 218 270 259 320" fill="#f9df98"/>
+  <g transform="translate(282 128) rotate(31)">
+    <ellipse rx="63" ry="83" fill="#773d25"/>
+    <path d="M-6-82Q-67-58-58 8Q-51 63-11 81C38 24-51 23-6-82" fill="#a95c37"/>
+    <path d="M10-77Q-13-22 6 0T-5 80C61 14-32 6 10-77" fill="#f7c980"/>
+    <path d="M27-55Q52-38 51-4" fill="none" stroke="#d38957" stroke-width="4" stroke-linecap="round"/>
+  </g>
+  <path d="M163 171C119 172 76 145 71 97Q147 92 163 171M374 165C373 100 412 67 477 78Q462 157 374 165" fill="#204738"/>
+  <path d="M97 115L176 182M371 172L451 96" stroke="#bdcf8a" fill="none" stroke-width="3"/>
+  <g fill="#c75026"><circle cx="146" cy="83" r="13"/><circle cx="171" cy="99" r="15"/><circle cx="419" cy="179" r="11"/></g>
+  <rect width="560" height="320" fill="url(#grain)"/>
+</svg>

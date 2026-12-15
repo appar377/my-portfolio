@@ -9,7 +9,6 @@ import { siteCopy } from "@/content/site";
 import { navigationItems } from "@/content/navigation";
 import SettingLang from "./SettingLang";
 import BrandMark from "./BrandMark";
-import { brandCopy } from "@/content/brand";
 
 export default function Header({ locale }: { locale: Locale }) {
   const pathname = usePathname();
@@ -91,17 +90,15 @@ export default function Header({ locale }: { locale: Locale }) {
         }
       }}
     >
-      <div className="header-inner">
+      <div className="header-inner page-width">
         <Link
           href={`/${locale}`}
           className="wordmark"
           onClick={closeMenu}
-          aria-label={`Abocado / Yusuke · ${c.home}`}
+          aria-label={`Abocado · ${c.home}`}
         >
           <BrandMark />
-          <span>Abocado</span>
         </Link>
-        <p className="brand-tagline">{brandCopy[locale].tagline}</p>
         <nav
           aria-label={
             locale === "ja" ? "メインナビゲーション" : "Main navigation"
@@ -141,7 +138,7 @@ export default function Header({ locale }: { locale: Locale }) {
         }
       >
         <div className="mobile-destinations">
-          {navigationItems.map(({ path, label }) => (
+          {navigationItems.map(({ path, label }, index) => (
             <Link
               href={`/${locale}/${path}`}
               key={path}
@@ -149,14 +146,13 @@ export default function Header({ locale }: { locale: Locale }) {
               aria-current={isCurrent(path) ? "page" : undefined}
             >
               <span className="menu-number" aria-hidden="true">
-                {navigationItems.findIndex((item) => item.path === path) + 1}
+                {index + 1}
               </span>
               <span>{label[locale]}</span>
               <ArrowUpRight size={26} aria-hidden="true" />
             </Link>
           ))}
         </div>
-        <SettingLang locale={locale} onNavigate={closeMenu} />
       </nav>
     </header>
   );

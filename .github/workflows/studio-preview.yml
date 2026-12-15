@@ -28,9 +28,9 @@ jobs:
           sudo apt-get install -y -qq fonts-noto-cjk
           npm install --ignore-scripts --no-package-lock --prefix "$RUNNER_TEMP/review" playwright-core@1.56.1 axe-core@4.10.3
       - name: Read current public reference
+        continue-on-error: true
         run: node scripts/studio-reference.mjs
       - name: Run browser review against the built branch
-        if: ${{ hashFiles('scripts/studio-review.mjs') != '' }}
         run: |
           npm ci
           npm run build
