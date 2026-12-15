@@ -16,7 +16,7 @@ const terms = /[無有]償|[無有]報酬|[無有]給|ボランティア|プロ�
 const widths = [[1440, 960], [390, 844], [375, 812], [768, 1024]];
 const results = {
   sha: process.env.GITHUB_SHA, browser: "", layouts: [], boundaries: [], toggles: [], operations: [],
-  accessibility: [], external: [], errors: [], network: [], violations: [], failures: [], screenshots: [],
+  accessibility: [], heroContrast: [], external: [], errors: [], network: [], violations: [], failures: [], screenshots: [],
 };
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 results.browser = browser.version();
@@ -94,6 +94,7 @@ async function checkCopy(page, path) {
     const card = page.locator('main a[href$="/creations/web-card-game"]');
     assert.match(await card.innerText(), ja ? /Webカードゲーム/ : /Web-based card game/);
   }
+  assert.equal(await page.locator('.footer-meta a[href="https://tech-note-opal.vercel.app/tech-note/"]').count(), 1);
   if (path.endsWith("/creations/web-card-game")) {
     assert.match(content, ja ? /ブラウザゲーム開発/ : /Browser game development/);
     assert.match(content, ja ? /仕様.*サーバー.*リアルタイム通信.*ユーザーテスト/ : /requirements.*server.*real time.*user testing/i);
@@ -133,6 +134,73 @@ async function verifyLayout(page, path, width, bucket) {
   assert.deepEqual(measurement.clipped, []);
   assert.ok(measurement.links.every(link => routes.includes(link)), measurement.links.join(","));
   if (measurement.headLines) assert.equal(measurement.headLines, 2);
+}
+
+// Axe cannot infer the background behind text over a moving SVG/gradient.
+// Sample the rendered pixels of the same view with only the text paint hidden.
+async function heroContrast(page, path, width) {
+  const regions = await page.evaluate(() => {
+    const walker = document.createTreeWalker(document.querySelector(".hero-copy"), NodeFilter.SHOW_TEXT);
+    const regions = [];
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      if (!node.textContent.trim()) continue;
+      const style = getComputedStyle(node.parentElement);
+      const color = style.color.match(/\d+/g).slice(0,3).map(Number);
+      const size = parseFloat(style.fontSize);
+      const large = size >= 24 || (Number(style.fontWeight) >= 700 && size >= 18.67);
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      for (const r of range.getClientRects()) {
+        if (r.width && r.height) regions.push({
+          tag: node.parentElement.className || node.parentElement.tagName,
+          rect:[Math.ceil(r.x),Math.ceil(r.y),Math.floor(r.right),Math.floor(r.bottom)], color, large,
+        });
+      }
+    }
+    return regions;
+  });
+  assert.ok(regions.length >= 7);
+  const hideText = await page.addStyleTag({content:
+    ".hero-copy, .hero-copy * { -webkit-text-fill-color:transparent!important; text-decoration-color:transparent!important; }"
+  });
+  let pixels;
+  try {
+    pixels = (await page.screenshot({type:"png"})).toString("base64");
+  } finally {
+    await hideText.evaluate(el => el.remove());
+  }
+  const readout = await page.evaluate(async ({regions,pixels}) => {
+    const source = new Image();
+    source.src = "data:image/png;base64,"+pixels;
+    await source.decode();
+    const surface = document.createElement("canvas");
+    surface.width = source.naturalWidth;
+    surface.height = source.naturalHeight;
+    const ctx = surface.getContext("2d");
+    ctx.drawImage(source,0,0);
+    const {data, width, height} = ctx.getImageData(0, 0, surface.width, surface.height);
+    const linear = Array.from({length:256},(_,i) => {
+      const v = i / 255;
+      return v <= 0.04045 ? v / 12.92 : ((v+0.055)/1.055)**2.4;
+    });
+    const lum = (r,g,b) => 0.2126*linear[r] + 0.7152*linear[g] + 0.0722*linear[b] + 0.05;
+    return regions.map(({tag,color,rect:[x0,y0,x1,y1],large}) => {
+      let ratio = 21;
+      if (y0 < 0 || y1 > height || x0 < 0 || x1 > width) throw Error("Text outside contrast sample");
+      const fg = lum(...color);
+      for (let y = y0; y < y1; y++) {
+        for (let x = x0; x < x1; x++) {
+          const p = (y*width+x)*4;
+          const bg = lum(data[p],data[p+1],data[p+2]);
+          ratio = Math.min(ratio, Math.max(bg,fg) / Math.min(bg,fg));
+        }
+      }
+      return {tag, ratio:Math.floor(ratio * 100) / 100, minimum:large ? 3 : 4.5};
+    });
+  }, {regions,pixels});
+  results.heroContrast.push({path,width,readout});
+  for (const {tag,ratio,minimum} of readout) assert.ok(ratio >= minimum, tag + " contrast " + ratio);
 }
 
 async function audit(page, path, width) {
@@ -188,6 +256,7 @@ async function layoutPass(width, height) {
       await check("layout " + width + path, async () => {
         await open(page, path);
         await verifyLayout(page, path, width, results.layouts);
+        if (path.length === 3) await heroContrast(page, path, width);
         if ([390,1440].includes(width)) {
           if (["/ja","/en"].includes(path)) {
             const tag = path.slice(1);
@@ -317,6 +386,7 @@ async function operations(lang, mobile) {
           assert.match(await page.locator(".work-card .field").innerText(),
             lang === "ja" ? /ブラウザゲーム開発/ : /Browser game development/);
           await ready(page);
+          await page.waitForTimeout(350);
           await shot(page, lang + "-game-filter-" + width + ".jpg", true, mobile);
         }
       }
@@ -437,9 +507,10 @@ async function externalReview() {
   const destinations = [
     ["/ja/apps/mame-no-komichi","https://mame-no-komichi.vercel.app/","豆の小径"],
     ["/ja/apps/yusuke-kitchen","https://yusukekitchen.com/","ユースケの台所"],
-    ["/ja/blog","https://appar377.github.io/tech-note/","tech"],
-    ["/ja/blog","https://github.com/appar377/tech-note","tech-note"],
+    ["/ja/blog","https://tech-note-opal.vercel.app/tech-note/","orifolio"],
+    ["/ja/blog","https://github.com/abocado-pj/tech-note","tech-note"],
     ["/ja","https://github.com/appar377/my-portfolio","my-portfolio"],
+    ["/ja/apps/abocado-portfolio","https://my-portfolio-seven-sooty-62.vercel.app/ja","abocado"],
   ];
   for (const [path, target, title] of destinations) {
     await check("external " + target, async () => {
@@ -456,6 +527,7 @@ async function externalReview() {
         const url = new URL(tab.url());
         results.external.push({target, title:text, url:url.origin+url.pathname});
         assert.equal(url.host,new URL(target).host);
+        assert.equal(url.pathname.replace(/\/$/,""),new URL(target).pathname.replace(/\/$/,""));
         assert.ok(text.toLowerCase().includes(title), text);
       } finally { await tab.close(); }
     });
@@ -490,6 +562,8 @@ try {
     sha:results.sha,browser:results.browser,layouts:layouts.length,boundaries:boundaries.length,
     toggles:toggles.length,audits:accessibility.length,contrast:accessibility.reduce((sum,t) => sum + t.contrast, 0),
     incomplete:[...new Set(accessibility.flatMap(t => t.incomplete.map(r => r[0])))],
+    incompletePaths:accessibility.filter(t => t.incomplete.length).map(t => t.width+t.path),
+    heroMin: results.heroContrast.map(t => [t.width+t.path,Math.min(...t.readout.map(v => v.ratio))]),
     operations:operations.filter(t=>!t.startsWith("layout")&&!t.startsWith("boundary")).length,
     screenshots:results.screenshots.length,errors:errors.length,failures:failures.length,violations:violations.length,network:network.length,external,
   };
@@ -498,5 +572,5 @@ try {
   console.log("STUDIO_CONTRAST",JSON.stringify(accessibility.filter(r=>r.incomplete.length).slice(0,2)));
   console.log("STUDIO_LAYOUT",JSON.stringify([...layouts,...boundaries].filter(l=>l.clipped.length||l.delta||l.headLines>2).slice(0,4)));
   if (failures.length || violations.length || errors.length || network.length ||
-    layouts.length !== 136 || toggles.length !== 68 || accessibility.length !== 68 || boundaries.length !== 60) process.exitCode = 1;
+    results.heroContrast.length !== 8 || external.length !== 6 || layouts.length !== 136 || toggles.length !== 68 || accessibility.length !== 68 || boundaries.length !== 60) process.exitCode = 1;
 }

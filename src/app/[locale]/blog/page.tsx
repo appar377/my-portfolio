@@ -4,8 +4,8 @@ import { technicalNotesUrl } from "@/content/site";
 import { ContactCallout, PageIntro } from "@/components/PortfolioUI";
 
 const copy = {
-  ja: { title: "技術記事", body: "開発中に調べたことや実装の工夫を、TechNoteに日本語でまとめています。" },
-  en: { title: "Technical articles", body: "Abocado publishes research notes and implementation techniques on TechNote in Japanese." },
+  ja: { title: "技術記事", body: "開発中に調べたことや実装の工夫を、Orifolio（旧TechNote）に日本語でまとめています。" },
+  en: { title: "Technical articles", body: "Read Abocado’s development notes and implementation guides in Japanese on Orifolio, formerly TechNote." },
 };
 
 export async function generateMetadata({ params }: LocalePageProps): Promise<Metadata> {
@@ -21,9 +21,9 @@ export default async function Blog({ params }: LocalePageProps) {
         <PageIntro eyebrow="Abocado / Journal" {...copy[locale]} />
         <div className="actions">
           <a className="button" href={technicalNotesUrl} target="_blank" rel="noopener noreferrer">
-            {locale === "ja" ? "TechNoteを読む" : "Visit TechNote"}
+            {locale === "ja" ? "Orifolioを読む" : "Visit Orifolio"}
           </a>
-          <a className="text-link" href="https://github.com/appar377/tech-note" target="_blank" rel="noopener noreferrer">
+          <a className="text-link" href="https://github.com/abocado-pj/tech-note" target="_blank" rel="noopener noreferrer">
             {locale === "ja" ? "GitHubでソースを見る" : "View source on GitHub"}
           </a>
         </div>

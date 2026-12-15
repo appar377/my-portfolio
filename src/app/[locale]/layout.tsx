@@ -52,7 +52,7 @@ export default async function LocaleLayout({ children, params }: Props) {
             </nav>
             <div className="footer-meta">
               <small>© Abocado</small>
-              <a href={technicalNotesUrl} target="_blank" rel="noopener noreferrer">TechNote</a>
+              <a href={technicalNotesUrl} target="_blank" rel="noopener noreferrer">Orifolio</a>
               <a href="https://github.com/appar377/my-portfolio" target="_blank" rel="noopener noreferrer">GitHub</a>
               <SettingLang locale={locale} />
             </div>

@@ -1,7 +1,7 @@
 import type { Locale } from "@/i18n/routing";
 import { portfolioCopy, blogCopy, blogNavigationCopy } from "./portfolio-copy";
 
-export const technicalNotesUrl = "https://appar377.github.io/tech-note/";
+export const technicalNotesUrl = "https://tech-note-opal.vercel.app/tech-note/";
 const legacySiteCopy = {
   ja: {
     nav: ["実績", "プロフィール", "できること", "技術ノート", "お問い合わせ"],
