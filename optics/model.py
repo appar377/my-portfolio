@@ -175,9 +175,13 @@ def film(name, width, height, outer, center, mobile=False):
                 def plus(val,spread=42):
                     return .5*(val+sqrt(val*val+spread*spread))
                 if mobile:
+                    # The low train must not close the eye in portrait crops.
+                    train=exp(-((u-16.1)/2.05)**4)+exp(-((u-4.7)/1.9)**4)
+                    yy += train*plus(793-yy,54)*(.5+.5*(460-xx)/sqrt((460-xx)**2+60**2))
                     yy += plus(504-yy)*(.5+.5*(266-xx)/sqrt((266-xx)**2+36**2))
                 else:
                     yy += plus(96-yy)
+                    yy += exp(-((u-16.15)/2.01)**4)*plus(643-yy,76)*(.5+.5*(1285-xx)/sqrt((1285-xx)**2+68**2))
                     xx += plus(738-xx,91)*exp(-((u-12.3)/2.86)**4)
                     yy += plus(658-yy)*(.5+.5*(475-xx)/sqrt((475-xx)**2+67**2))*exp(-((u-3.2)/2.82)**4)
                 yield world(xx,yy,z+bz*oz)

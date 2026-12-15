@@ -128,14 +128,32 @@ struct Film {
             for(int i=0;i<100;i++)center=center+at(6.f+i*.08f+.04f)*.01f;
             V sides=(at(8)+at(12))*.5f;
             V poles=(at(10)+(at(6)+at(14))*.5f)*.5f;
-            track.push_back({center.x*.62f+sides.x*.38f,center.y*.62f+poles.y*.38f- (mobile?14.f:15.f),0});
+            V aim={center.x*.62f+sides.x*.38f,center.y*.62f+poles.y*.38f-(mobile?19.f:19.f),0};
+            // Find the clearest view near the centre of the eye as the train
+            // rises in front of it. Penalise large excursions off the axis.
+            vector<V> local;
+            const float reach=mobile?180:320;
+            for(size_t k=0;k<key.size();k+=3){
+                const V a=key[k].p-aim;
+                if(a.x*a.x+a.y*a.y<reach*reach)local.push_back(a);
+            }
+            float best=-1e9f;
+            V target=aim;
+            for(int y=-13;y<=9;y++)for(int x=-10;x<=10;x++){
+                float dx=x*(mobile?4.f:7.f),dy=y*(mobile?4.f:7.f);
+                float gap=reach*reach;
+                for(auto a:local)gap=min(gap,(a.x-dx)*(a.x-dx)+(a.y-dy)*(a.y-dy));
+                float score=sqrtf(gap)-.35f*hypotf(dx,dy);
+                if(score>best){best=score;target={aim.x+dx,aim.y+dy,0};}
+            }
+            track.push_back(target);
         }
         ofstream lens("output/"+name+"-lens.json");
         lens<<"[";
         float clearance=1000.f,dx=0,dy=0;
         for(int j=0;j<=36;j++){
             int i=j%36;
-            auto p=track[i]*.70f+(track[(i+35)%36]+track[(i+1)%36])*.15f;
+            auto p=track[i]*.54f+(track[(i+35)%36]+track[(i+1)%36])*.23f;
             for(auto& vertex:wave[i]){
                 auto delta=vertex.p-p;
                 clearance=min(clearance,hypotf(delta.x,delta.y));
