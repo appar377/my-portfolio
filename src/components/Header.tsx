@@ -24,8 +24,8 @@ export default function Header({ locale }: { locale: Locale }) {
     setMenuPath(null);
   }
   function destination(path: string) {
-    if (path === "contact" && pathname === `/${{locale}`) return "#contact";
-    return `/${{locale}/${{path}`;
+    if (path === "contact" && pathname === `/${locale}`) return "#contact";
+    return `/${locale}/${path}`;
   }
   function isCurrent(path: string) {
     return pathname === `/${locale}/${path}` || pathname.startsWith(`/${locale}/${path}/`);

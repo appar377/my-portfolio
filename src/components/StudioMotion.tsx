@@ -47,7 +47,7 @@ function mountChapters(root: HTMLElement | null, layout: () => void) {
     const sizes = update ? chapters.map(({ lock }) => lock.offsetHeight) : null;
     const distance = Math.max(1, chapters[0].page.offsetHeight - chapters[0].lock.offsetHeight);
     chapters.forEach(({ face, lock }, i) => {
-      if (sizes) lock.style.setProperty("--pin", `min(0px, 100svh - ${{sizes[i]}px)`);
+      if (sizes) lock.style.setProperty("--pin", `min(0px, 100svh - ${sizes[i]}px)`);
       const lift = curve(positions[i] / distance);
       const fold = curve(1 - (positions[i + 1] ?? distance) / distance);
       const a = lift.toFixed(4);
