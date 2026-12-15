@@ -33,7 +33,7 @@ jobs:
           path: output/
           retention-days: 7
   model:
-    if: ${{ !contains(github.event.head_commit.message, '[webkit26]') }}
+    if: ${{ !contains(github.event.head_commit.message, '[pace]') && !contains(github.event.head_commit.message, '[webkit26]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -208,5 +208,50 @@ jobs:
           path: |
             webkit-review/
             webkit-source.txt
+          if-no-files-found: warn
+          retention-days: 30
+
+  framecheck:
+    if: contains(github.event.head_commit.message, '[pace]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          path: lab
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 34a7dd33aa460e29afb037d322dce56a1ef53886
+          path: before
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "22"
+      - name: Prepare local comparison
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-noto-cjk
+          npm install --ignore-scripts --no-package-lock --prefix "$RUNNER_TEMP/review" playwright-core@1.56.1
+      - name: Record animation frames on current-34a7dd3
+        run: |
+          cd before
+          test "$(git rev-parse HEAD)" = 34a7dd33aa460e29afb037d322dce56a1ef53886
+          npm ci
+          npm run build
+          npm start -- --hostname localhost --port 3077 > "$RUNNER_TEMP/before.log" 2>&1 &
+          before=$!
+          cd ..
+          for attempt in {1..25}; do
+            if curl -fsS http://localhost:3077/ja -o /dev/null; then break; fi
+            sleep 1
+          done
+          trap 'kill "$before" 2>/dev/null || true' EXIT
+          node lab/optics/frames.mjs before:3077
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: scroll-timings-current-34a7dd3
+          path: timings/
           if-no-files-found: warn
           retention-days: 30
