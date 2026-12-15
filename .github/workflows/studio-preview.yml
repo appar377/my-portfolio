@@ -75,3 +75,42 @@ jobs:
             release-check/
           if-no-files-found: error
           retention-days: 30
+
+  webkit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "22"
+      - name: Install the WebKit runner and media libraries
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-noto-cjk gstreamer1.0-libav
+          npm install --ignore-scripts --no-package-lock --prefix "$RUNNER_TEMP/review" playwright-core@1.56.1 sharp@0.34.5
+          node "$RUNNER_TEMP/review/node_modules/playwright-core/cli.js" install --with-deps webkit
+      - name: Run the WebKit navigation and media checks
+        env:
+          REVIEW_IMAGES: ${{ github.ref == 'refs/heads/codex/abocado-film-1215' && '1' || '0' }}
+        run: |
+          npm ci
+          npm run build
+          npm start -- --hostname localhost --port 3077 > "$RUNNER_TEMP/server.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for attempt in {1..25}; do
+            if curl -fsS http://localhost:3077/ja -o /dev/null; then break; fi
+            sleep 1
+          done
+          node scripts/webkit-review.mjs
+      - name: Store WebKit review
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: studio-webkit-${{ github.sha }}
+          path: webkit-review/
+          if-no-files-found: warn
+          retention-days: 30

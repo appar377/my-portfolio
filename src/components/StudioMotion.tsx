@@ -114,7 +114,12 @@ function mountChapters(root: HTMLElement, surface: HTMLElement, layout: () => vo
       });
       waypoints.unshift([width * 0.5, height * 0.5]);
     }
-    const times = positions.map((y, i) => (i === 0 && !firstActive) || y < 0.75 ? 1 : clamp(1 - y / distance));
+    // At the final stop, hold the whole sheet in place before releasing it
+    // to document flow. A small scroll to focus a link must not close the iris.
+    const times = positions.map((y, i) => {
+      if ((i === 0 && !firstActive) || y < .75) return 1;
+      return clamp((1 - y / distance) / (i === chapters.length - 1 ? .86 : 1));
+    });
     const flights = times.map((t, i) => t > 0 && t < 1 ? flight(i, t, waypoints[i], width, height) : undefined);
     chapters.forEach(({ face, lock }, i) => {
       if (update) lock.style.setProperty("--pin", `min(0px, 100svh - ${heights[i]}px)`);
@@ -140,7 +145,8 @@ function mountChapters(root: HTMLElement, surface: HTMLElement, layout: () => vo
           (y - height / 2) * drift + aim(height / 2 - v), growth,
           (i % 2 ? -1 : 1) * 6 * (1 - ease(t / 0.64)));
       } else {
-        lock.style.transform = "";
+        lock.style.transform = i === chapters.length - 1 && times[i] === 1 && positions[i] > 0
+          ? `translate3d(0,${px(-positions[i])},0)` : "";
         lock.style.clipPath = old || times[i] === 0 ? "inset(50%)" : "";
         if (exiting) {
           const { x, y, progress: t } = exiting;
@@ -263,7 +269,7 @@ function enterPage(intent: LinkIntent | null, surface: HTMLElement) {
     if (u === 1) return finish();
     const t = .26 + .74 * (1 - (1-u) ** 1.42);
     const pose = flight(index, t, initial, width, height);
-    pose.opacity *= 0.91;
+    pose.opacity = 1 - ease((t - 0.72) / 0.22);
     pose.edge = Math.hypot(width, height) * 1.18;
     stage.project(pose, width, height);
     article.style.transform = move(0, 0, .79 + .21 * ease(u / .81), (index % 2 ? 1 : -1) * (1-u)**3);

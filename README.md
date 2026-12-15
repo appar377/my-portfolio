@@ -50,9 +50,10 @@ npm start -- --hostname localhost --port 3077
 
 ## ブラウザ検証と公開
 
-[Studio browser review](.github/workflows/studio-preview.yml) は、ローカルに起動したビルドをChromeで操作します。使用するツール、参照画像の固定版、起動コマンドはワークフローに記載しています。
+[Studio browser review](.github/workflows/studio-preview.yml) は、ローカルに起動したビルドをChromeとLinux版WebKitで操作します。使用するツール、参照画像の固定版、起動コマンドはワークフローに記載しています。
 
 - `scripts/glass-review.mjs` はホームの静止画比較、ページ別の比較、日英の表示、ナビゲーション、履歴、フィルター、送信停止、axe検査を行います。比較元の画像寸法はデザインのキャンバス寸法です。実端末の解像度や元の書体を断定するものではありません。
+- `scripts/webkit-review.mjs` はWebKitでの日英の主要ページ、スクロール、タップ、履歴とフィルターを確認します。MacやiPhoneの実機検査とは環境が異なります。
 - `scripts/verify-public.mjs --local` は公開後と同じ読み取り検査をローカルで試します。公開後は既存ホストで各ルート、映像と書体のバイト列、PCとスマホ幅の操作を確認します。外部への投稿やフォーム操作はありません。
 - `review/` と `release-check/` の撮影結果と検査記録はGitHub Actionsの成果物で確認できます。自動検査で判定できない箇所は実画像とキーボード操作でも確認してください。
 - 作業ブランチでは `scripts/record-story.mjs` がChromeの実画面をPCとスマホ幅で収録します。最初に映像を1周期再生し、スクロールで各章を行き来する様子を `walkthrough/` に保存します。動画は表示内容を確認するための記録で、実機の描画速度を示す計測結果ではありません。

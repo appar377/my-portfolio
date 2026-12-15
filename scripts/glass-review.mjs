@@ -1381,8 +1381,16 @@ async function storyTurns(width, height, lang) {
         getComputedStyle(link).pointerEvents, document.querySelector(".passage").hidden];
     });
     const homePose = await inspectContact();
+    if (phone) {
+      // Touch the live target without an implicit scroll. A delayed jump
+      // after settling is a defect even if the browser could scroll it back.
+      await page.waitForTimeout(380);
+      console.log("CONTACT_HOLD", tag, JSON.stringify(await inspectContact()));
+      assert.ok((await inspectContact())[7], "Contact target drifted " + tag);
+    }
     console.log("CONTACT_TARGET", tag, JSON.stringify(homePose));
-    await page.locator("#contact .sheet-link").click({ timeout: 4800 }).catch(async (error) => {
+    const target = page.locator("#contact .sheet-link");
+    await (phone ? target.tap() : target.click()).catch(async (error) => {
       console.log("CONTACT_BLOCK", tag, JSON.stringify(await inspectContact()));
       console.log("CLICK_TRACE", tag, error.message.replace(/\s+/g, " ").slice(0,1550));
       await view(page, "blocked-" + tag, false, true, 850);

@@ -18,6 +18,7 @@ export function chapterLink(event: MouseEvent<HTMLAnchorElement>) {
   requestAnimationFrame(() => {
     if (!chapter.isConnected) return;
     chapter.focus({ preventScroll: true });
-    chapter.scrollIntoView({ block: "start" });
+    const quiet = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    chapter.scrollIntoView({ block: "start", behavior: quiet ? "instant" : "smooth" });
   });
 }

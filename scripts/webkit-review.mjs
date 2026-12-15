@@ -1,0 +1,150 @@
+// A second engine on Linux. It exercises the website, not a physical iPhone.
+import { strict as assert } from "node:assert";
+import { createRequire } from "node:module";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
+const fromTools = createRequire(join(process.env.RUNNER_TEMP, "review/package.json"));
+const { webkit } = fromTools("playwright-core");
+const sharp = fromTools("sharp");
+const browser = await webkit.launch({ headless: true });
+const dir = "webkit-review";
+const origin = "http://localhost:3077";
+const report = { sha: process.env.GITHUB_SHA, browser: browser.version(), pages: [], flows: [], errors: [] };
+await mkdir(dir, { recursive: true });
+
+async function still(page, tag) {
+  const png = await page.screenshot({ path: dir + "/" + tag + ".png" });
+  if (process.env.REVIEW_IMAGES !== "1") return;
+  const data = (await sharp(png).resize({ width: 900, withoutEnlargement: true })
+    .webp({ quality: 88 }).toBuffer()).toString("base64");
+  const file = tag + ".webp";
+  console.log("ASSET", file, data.length, "webkit");
+  for (let i = 0; i < data.length; i += 3800)
+    console.log("BLOCK", file, i, data.slice(i, i + 3800));
+}
+
+async function test(width, height, lang) {
+  const phone = width < 700;
+  const tag = "webkit-" + width + "-" + lang;
+  const page = await browser.newPage({
+    viewport: { width, height }, locale: lang, deviceScaleFactor: 1,
+    isMobile: phone, hasTouch: phone, reducedMotion: "no-preference",
+  });
+  const home = "/" + lang;
+  const log = { tag, scenes: [], checks: [] };
+  report.flows.push(log);
+  page.setDefaultTimeout(9000);
+  page.on("pageerror", (e) => report.errors.push([tag, e.message.slice(0, 140)]));
+  await page.route("**/*", (route) => {
+    const req = route.request();
+    if (req.method() === "GET" && new URL(req.url()).origin === origin) return route.continue();
+    return route.abort();
+  });
+  const open = async (route) => {
+    const res = await page.goto(origin + home + route, { waitUntil: "load" });
+    assert.equal(res.status(), 200);
+    await page.waitForSelector("main h1");
+    const metrics = await page.evaluate(async () => {
+      await document.fonts.ready;
+      await Promise.all([...document.images].map((img) => {
+        img.loading = "eager";
+        return img.decode();
+      }));
+      return [location.pathname, document.documentElement.lang, innerWidth, document.documentElement.scrollWidth];
+    });
+    report.pages.push(metrics);
+    assert.deepEqual(metrics, [home + route, lang, width, width]);
+  };
+  const tap = (selector) => phone ? page.locator(selector).tap() : page.locator(selector).click();
+  try {
+    await open("");
+    await page.waitForSelector(".story[data-depth]");
+    await page.waitForFunction(() => document.querySelector("video").currentTime > .06 ||
+      document.querySelector(".prologue").dataset.fallback === "true");
+    log.media = await page.locator("video").evaluate((v) => [v.videoWidth, v.duration || 0,
+      document.querySelector(".prologue").dataset.fallback === "true"]);
+    if (lang === "ja") await still(page, tag + "-home");
+    if (!log.media[2]) {
+      assert.deepEqual(log.media, [phone ? 506 : 1586, 12, false]);
+      await tap(".toggle-film");
+      await page.waitForFunction(() => document.querySelector("video").paused);
+      await tap(".toggle-film");
+      await page.waitForFunction(() => !document.querySelector("video").paused);
+      log.checks.push("loop controls");
+    }
+    for (const [i, id] of ["work", "services", "guide", "contact"].entries()) {
+      if (log.media[2] && i === 0) continue;
+      await page.locator("#" + id).evaluate((el) => scrollTo({
+        top: scrollY + el.getBoundingClientRect().top - innerHeight * .46,
+        behavior: "instant",
+      }));
+      await page.waitForFunction(([id, scene]) => {
+        const gate = document.querySelector(".passage");
+        const layer = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
+        return !gate.hidden && gate.dataset.scene === String(scene) && layer?.closest(".chapter")?.id === id;
+      }, [id, i]);
+      log.scenes.push([id, await page.locator(".passage").getAttribute("data-optics")]);
+      if (lang === "ja" && (i === 0 || i === 3)) await still(page, tag + "-" + id);
+    }
+    await page.evaluate(() => scrollTo({ top: 0, behavior: "instant" }));
+    await page.waitForFunction(() => document.querySelector(".passage").hidden && scrollY === 0);
+    if (phone) await tap(".menu-toggle");
+    await tap((phone ? ".mobile-nav" : ".desktop-nav") + ' a[href="#contact"]');
+    const visible = () => page.waitForFunction(() => {
+      const section = document.getElementById("contact");
+      if (!section || Math.abs(section.getBoundingClientRect().top) > 2) return false;
+      const link = section.querySelector(".sheet-link");
+      const r = link.getBoundingClientRect();
+      return link.contains(document.elementFromPoint(r.x + r.width * .5, r.y + r.height * .5));
+    });
+    await visible();
+    if (lang === "ja") await still(page, tag + "-last");
+    await tap("#contact .sheet-link");
+    await page.waitForURL(origin + home + "/contact");
+    await page.waitForSelector(".contact-page .notice");
+    assert.equal(await page.locator("form,input,textarea").count(), 0);
+    log.checks.push("contact");
+    await page.goBack();
+    await page.waitForURL(origin + home + "#contact");
+    await visible();
+    const alt = lang === "ja" ? "/en" : "/ja";
+    const switcher = '.site-footer .language-switch a:not([aria-current])';
+    assert.equal(await page.locator(switcher).getAttribute("href"), alt + "#contact");
+    await tap(switcher);
+    await page.waitForURL(origin + alt + "#contact");
+    await page.waitForFunction((lang) => document.documentElement.lang === lang, alt.slice(1));
+    await visible();
+    log.checks.push("Back / locale #contact");
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.waitForFunction(() => !document.querySelector(".story[data-depth]"));
+    log.checks.push("reduced");
+    await open("/creations");
+    await tap(".filters button:last-child");
+    await page.waitForFunction(() => document.querySelectorAll(".work-list a").length === 1);
+    await tap(".work-list a");
+    await page.waitForURL(origin + home + "/creations/web-card-game");
+    await page.waitForSelector(".case-page");
+    log.checks.push("filter / card game");
+    for (const path of ["/about", "/services", "/contact", "/creations/business-web-mobile",
+      "/creations/workflow-automation", "/creations/investment-information", "/creations/recruitment-matching",
+      "/creations/messaging-automation", "/creations/web-card-game"]) await open(path);
+  } catch (error) {
+    report.errors.push([tag, error.message.slice(0, 460), error.stack?.split("\n")
+      .filter((line) => line.includes("webkit-review.mjs")).slice(0, 2)]);
+    await still(page, tag + "-failed").catch(() => {});
+  } finally {
+    console.log("WEBKIT", JSON.stringify(log));
+    await page.close();
+  }
+}
+
+try {
+  for (const lang of ["ja", "en"]) for (const [w, h] of [[390, 844], [1440, 900]]) await test(w, h, lang);
+} finally {
+  await browser.close();
+  await writeFile(dir + "/report.json", JSON.stringify(report, null, 2));
+  console.log("WEBKIT_TOTAL", report.browser, report.pages.length, report.errors.length);
+  for (const issue of report.errors) console.log("WEBKIT_ISSUE", JSON.stringify(issue));
+  if (report.pages.length !== 44 || report.errors.length) process.exitCode = 1;
+}

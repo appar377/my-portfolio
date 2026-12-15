@@ -252,6 +252,8 @@ async function exercise(browser, lang, width, height) {
       .getAttribute("href"), alt + "#contact");
     await capture(page, name + "-last");
     await page.locator("#contact .sheet-link").click({ trial: true });
+    await page.waitForFunction(() => document.querySelector(".passage").hidden &&
+      Math.abs(document.querySelector("#contact").getBoundingClientRect().top) < 3);
     await page.goto(origin + path, { waitUntil: "domcontentloaded" });
     await ready(path);
     await page.evaluate(() => scrollTo({ top: 0, behavior: "instant" }));

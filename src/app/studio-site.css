@@ -2587,6 +2587,15 @@ main {
   opacity: 1;
 }
 @media (prefers-reduced-motion: no-preference) and (min-height: 601px) {
+  /* The projected elements move relative to the document. They cannot
+     serve as Chrome's scroll anchors during a change in magnification. */
+  html:has(.story[data-depth]) {
+    overflow-anchor: none;
+    scroll-behavior: auto;
+  }
+  .story[data-depth] {
+    overflow-anchor: none;
+  }
   .story[data-depth] > .prologue:not([data-fallback="true"]) {
     --reading: min(70svh, 48vw);
     height: calc(max(100svh, var(--stage)) + var(--reading) + var(--pin-distance));
@@ -2625,6 +2634,7 @@ main {
     pointer-events: auto;
     min-height: 100svh;
     backface-visibility: hidden;
+    overflow-anchor: none;
   }
   .story[data-depth] .chapter-face :is(.kicker, .work-list, h2, .line-link, .task-links, .stage-list) {
     opacity: clamp(0, calc(1 - max(0, var(--departure, 0) - 0.04) * 5.5), 1);
