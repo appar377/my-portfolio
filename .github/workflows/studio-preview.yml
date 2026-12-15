@@ -1,0 +1,52 @@
+name: Studio preview review
+
+on:
+  push:
+    branches: [codex/abocado-studio-preview-1215]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: studio-review-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "22"
+      - name: Install isolated review tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-noto-cjk
+          npm install --ignore-scripts --no-package-lock --prefix "$RUNNER_TEMP/review" playwright-core@1.56.1 axe-core@4.10.3
+      - name: Read current public reference
+        run: node scripts/studio-reference.mjs
+      - name: Run browser review against the built branch
+        if: ${{ hashFiles('scripts/studio-review.mjs') != '' }}
+        run: |
+          npm ci
+          npm run build
+          npm start -- --hostname localhost --port 3077 > "$RUNNER_TEMP/server.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for attempt in {1..25}; do
+            if curl -fsS http://localhost:3077/ja -o /dev/null; then break; fi
+            sleep 1
+          done
+          node scripts/studio-review.mjs
+      - name: Store public-facing comparisons
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: studio-browser-review
+          path: review/
+          if-no-files-found: error
+          retention-days: 7
