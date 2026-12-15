@@ -34,7 +34,7 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
     let request = 0;
     let previous = -1;
     let lastPreference = reduced.matches;
-    let lastFrame = -1;
+    let lastTime = -1;
     let scroll = 0;
     let orbitWeight = 1;
     let depthTravel = 0;
@@ -75,11 +75,15 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
         // Move from the free orbit to a purposeful dive through the aperture.
         orbitWeight = 1 - ease((scroll - 0.04) / 0.74);
         depthTravel = ease((scroll - 0.08) / 0.78);
-        depart = anchored
-          ? overlap > 0
-            ? ease(revealed / 0.49)
-            : ease((scroll - 0.79) / 0.21)
-          : 0;
+        const pinning = anchored && overlap > 0;
+        const arrival = portrait.matches ? 0.265 : 0.34;
+        // The next film plate has its own photographed sphere. Hide that
+        // part of the plate until the moving mesh reaches the same point.
+        const settle = pinning ? ease((revealed - arrival) / 0.12) : 1;
+        work?.style.setProperty("--settle", settle.toFixed(4));
+        depart = pinning
+          ? ease(revealed / arrival)
+          : anchored ? ease((scroll - 0.79) / 0.21) : 0;
         if (depart > 0 && rail) {
           const camera = ball.parentElement!;
           const port = portrait.matches;
@@ -105,7 +109,8 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
         }
         root.style.setProperty("--cover", ease(revealed / 0.58).toFixed(4));
         root.style.setProperty("--iris", portal.toFixed(4));
-        root.style.setProperty("--depart", depart.toFixed(4));
+        root.style.setProperty("--depart", (pinning ? settle : depart).toFixed(4));
+        root.style.setProperty("--veil", ease((revealed - 0.51) / 0.43).toFixed(4));
         const near = ease(scroll / 0.93);
         const peek = ease((scroll - 0.1) / 0.56);
         root.style.setProperty("--approach", near.toFixed(4));
@@ -122,7 +127,7 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
       if (
         delta > 0.001 ||
         previous !== scroll + revealed ||
-        lastFrame !== index ||
+        lastTime !== t ||
         (!quiet && !video.paused)
       ) {
         x = quiet ? 0 : x + (mouseX - x) * 0.1;
@@ -148,18 +153,18 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
         camera.style.setProperty("--spark", (near * weight).toFixed(4));
         const drift = 1 - depart;
         const shiftX =
-          (values[0] * 48 * weight - travel * 112 + x * 19) * drift +
+          (values[0] * 48 * weight - travel * 112 + x * 19 * weight) * drift +
           landingX * depart -
           Math.sin(depart * Math.PI) * 38;
         const shiftY =
-          (values[1] * 48 * weight + travel * 62 + y * 17) * drift + landingY * depart;
+          (values[1] * 48 * weight + travel * 62 + y * 17 * weight) * drift + landingY * depart;
         const z =
           (1 + (focalScale - 1) * weight + Math.sin(travel * Math.PI) * 0.49 + travel * 0.14) *
             drift + landingSize * depart;
         ball.style.transform = `translate3d(${shiftX.toFixed(2)}%,${shiftY.toFixed(2)}%,0) scale(${z.toFixed(4)})`;
         ball.style.backgroundPosition = `${((index % 10) / 9) * 100}% ${(Math.floor(index / 10) / 11) * 100}%`;
         previous = scroll + revealed;
-        lastFrame = index;
+        lastTime = t;
       }
       if (meter) meter.style.transform = `scaleX(${t})`;
       if ((!video.paused && visible && !document.hidden) || (!quiet && delta > 0.001)) queue();
@@ -232,6 +237,7 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
     root.addEventListener("pointermove", move, { passive: true });
     root.addEventListener("pointerleave", leave);
     video.addEventListener("playing", queue);
+    video.addEventListener("pause", queue);
     video.addEventListener("seeked", queue);
     video.addEventListener("error", fail);
     reduced.addEventListener("change", loadSource);
@@ -251,6 +257,7 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
       root.removeEventListener("pointermove", move);
       root.removeEventListener("pointerleave", leave);
       video.removeEventListener("playing", queue);
+      video.removeEventListener("pause", queue);
       video.removeEventListener("seeked", queue);
       video.removeEventListener("error", fail);
       reduced.removeEventListener("change", loadSource);

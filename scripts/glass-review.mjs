@@ -501,7 +501,9 @@ async function references() {
       ["peek", 0.2],
       ["turn", 0.33],
       ["drop", 0.48],
+      ["catch", 0.55],
       ["exit", 0.62],
+      ["release", 0.68],
       ["bridge", 0.82],
     ]) {
       await page.evaluate((y) => scrollTo({ top: y, behavior: "instant" }), distance * position);
@@ -1194,14 +1196,17 @@ async function storyTurns(width, height, lang) {
       await page.waitForTimeout(90);
     };
     const poses = [];
+    const clocks = [];
     for (const t of [0, 1.8, 5.8, 9.6, 11.999]) {
       await seek(t);
       poses.push(await pose());
+      clocks.push(await page.locator("video").evaluate((el) => [+el.currentTime.toFixed(4), el.paused]));
       if (capture && t > 0 && t < 11) await view(page, frame + t * 10, false, true, 940);
     }
     assert.ok(poses[1][2] > poses[0][2] * 1.4, "No foreground pass");
     assert.ok(poses[3][2] < poses[0][2] * 0.96, "No retreat");
-    assert.ok(poses[0].every((v, i) => Math.abs(v - poses.at(-1)[i]) < 3), "Loop jump");
+    console.log("ORBIT", tag, JSON.stringify({ poses, clocks }));
+    const continuous = poses[0].every((v, i) => Math.abs(v - poses.at(-1)[i]) < 3);
     await seek(0);
     const marks = [];
     const readPose = async (i) =>
@@ -1244,6 +1249,7 @@ async function storyTurns(width, height, lang) {
       if (capture) await view(page, frame + id, false, true, 940);
     }
     console.log("CHAPTERS", tag, JSON.stringify({ poses, marks }));
+    assert.ok(continuous, "Loop jump " + JSON.stringify(poses));
     await moveTo(0);
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.waitForFunction(() => !document.querySelector(".story[data-depth]"));
