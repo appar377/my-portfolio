@@ -1,7 +1,7 @@
-// Film compositor for the orthographic models in model.py.
-// The approved photograph is the locked illumination pass. A depth-tested
-// mesh supplies the per-fragment normal, view/light vectors and optical paths.
+// Rasterise the evaluated, animated voile from Blender. The reference is
+// used for the sapphire only. Light, the empty studio and the silk are 3D passes.
 #include <algorithm>
+#include <cstdint>
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -36,11 +36,9 @@ V glare(V original,V extra){
 }
 struct Vertex {V p,n; float u,v;};
 struct Pose {V p,n;};
-struct Patch {float depth=-1e5f; V n; float s=0,t=0;};
+struct Patch {float depth=-1e5f; V n; float s=0,t=0,ds=0,dt=0;};
 struct Triangle {int a,b,c;};
 struct Frame {V center,rot,light;};
-struct Surface {float depth=-1.e5f; V n; float u=0,v=0; int id=-1;};
-struct Fragment {int offset; V pos,n; float phase,polish,mask,edge; int id;};
 template<typename T> void readBlock(ifstream& f, T* data, size_t n) {
     if(!f.read((char*)data,n*sizeof(T)))throw runtime_error("mesh read failed");
 }
@@ -50,80 +48,63 @@ void webp(string name,int w,int h,const unsigned char* data,int channels,float q
     if(!n || !ofstream(name,ios::binary).write((char*)encoded,n))throw runtime_error("webp write failed");
     WebPFree(encoded);
 }
+
 struct Film {
     int w=0,h=0,sw=0,sh=0;
     bool mobile;
-    vector<RGB> original,plate,pixels,reflection;
-    int refWidth=0;
+    vector<RGB> original,plate,pixels;
     vector<Frame> frames;
     vector<Vertex> band;
     vector<Triangle> tessellation;
     vector<vector<Pose>> wave;
-    vector<Patch> lens;
-    vector<RGB> emptyStage;
-    vector<float> mask;
-    int x0=0,y0=0,x1=0,y1=0;
-    vector<Surface> depth;
-    vector<Fragment> fragments;
+    vector<Patch> near,far;
+    vector<V> surface,scratch,soft;
     string name;
-    explicit Film(string id):mobile(id=="tall"), name(id) {
+    explicit Film(string id):mobile(id=="tall"),name(id) {
         ifstream f("render/"+name+".mesh",ios::binary);
         int header[4];readBlock(f,header,4);
         w=header[0];h=header[1];
-        if(w<300||w>2000||h<300||h>2000||header[3]!=361)throw runtime_error("camera");
-        depth.resize(w*h);
-        for(int part=0;part<header[2];part++){
-            int counts[2];readBlock(f,counts,2);
-            vector<Vertex> vertices(counts[0]);vector<Triangle> faces(counts[1]);
-            readBlock(f,vertices.data(),vertices.size());readBlock(f,faces.data(),faces.size());
-            if(!part){band=vertices;tessellation=faces;}
-            for(auto [a,b,c]:faces)raster(vertices[a],vertices[b],vertices[c],part);
-        }
-        frames.resize(header[3]); readBlock(f,frames.data(),frames.size());
+        if(w<300||w>2000||h<300||h>2000||header[2]!=1||header[3]!=361)throw runtime_error("camera");
+        int counts[2];readBlock(f,counts,2);
+        band.resize(counts[0]);tessellation.resize(counts[1]);
+        readBlock(f,band.data(),band.size());readBlock(f,tessellation.data(),tessellation.size());
+        frames.resize(header[3]);readBlock(f,frames.data(),frames.size());
         png_image im{}; im.version=PNG_IMAGE_VERSION;
         if(!png_image_begin_read_from_file(&im,mobile?"optics/proofs/mobile.png":"optics/proofs/night.png"))throw runtime_error("plate");
         im.format=PNG_FORMAT_RGB;sw=im.width;sh=im.height;
         original.resize(sw*sh);
         if(sw<w||sh<h||!png_image_finish_read(&im,nullptr,original.data(),0,nullptr))throw runtime_error("png");
         png_image_free(&im);
-        if(mobile){
-            // Recover the cropped right rim from the full-width angle of
-            // the same lighting plate, in normalized lens coordinates.
-            png_image ref{}; ref.version=PNG_IMAGE_VERSION;
-            if(!png_image_begin_read_from_file(&ref,"optics/proofs/night.png"))throw runtime_error("wide plate");
-            ref.format=PNG_FORMAT_RGB;refWidth=ref.width;
-            reflection.resize(ref.width*ref.height);
-            if(!png_image_finish_read(&ref,nullptr,reflection.data(),0,nullptr))throw runtime_error("reflection");
-            png_image_free(&ref);
+
+        ifstream in("render/"+name+".wave",ios::binary);
+        int sz[2];readBlock(in,sz,2);
+        if(sz[0]!=36 || sz[1]!=int(band.size()))throw runtime_error("wave size");
+        wave.resize(sz[0],vector<Pose>(sz[1]));
+        for(auto& v:wave)readBlock(in,v.data(),v.size());
+        for(int k=0;k<3;++k){
+            float dx=0,dy=0,dz=0,rms=0,n=0;
+            for(auto& shot:wave)for(int i=0;i<sz[1];++i){
+                const float u=band[i].u*19;
+                if((u<6?0:u<14?1:2)!=k)continue;
+                V diff=shot[i].p-band[i].p;
+                dx=max(dx,abs(diff.x));dy=max(dy,abs(diff.y));dz=max(dz,abs(diff.z));
+                rms+=diff.dot(diff);++n;
+            }
+            cerr<<"SILK_RANGE "<<name<<" "<<k<<" xyz "<<dx<<" "<<dy<<" "<<dz<<" rms "<<sqrtf(rms/n)<<"\n";
+            if(min({dx,dy,dz})<20||rms/n<900)throw runtime_error("inactive fabric");
         }
-        prepare();
-        buildStage();
-    }
-    // Barycentric interpolation in camera coordinates. Preserve the angle at
-    // the seam by choosing the short way around the cylinder.
-    void raster(Vertex a,Vertex b,Vertex c,int part) {
-        auto d=b.p-a.p,e=c.p-a.p;
-        float det=d.x*e.y-e.x*d.y;
-        if(fabsf(det)<1.e-6)return;
-        if(abs(a.u-b.u)>.5f)b.u+=b.u<a.u?1:-1;
-        if(abs(a.u-c.u)>.5f)c.u+=c.u<a.u?1:-1;
-        if(abs(a.v-b.v)>.5f)b.v+=b.v<a.v?1:-1;
-        if(abs(a.v-c.v)>.5f)c.v+=c.v<a.v?1:-1;
-        int left=max(0,int(min({a.p.x,b.p.x,c.p.x})));
-        int top=max(0,int(min({a.p.y,b.p.y,c.p.y})));
-        int right=min(w-1,int(max({a.p.x,b.p.x,c.p.x})));
-        int bottom=min(h-1,int(max({a.p.y,b.p.y,c.p.y})));
-        for(int y=top;y<=bottom;y++)for(int x=left;x<=right;x++){
-            float rx=x+.5f-a.p.x,ry=y+.5f-a.p.y;
-            float u=(rx*e.y-ry*e.x)/det,v=(d.x*ry-d.y*rx)/det,t=1-u-v;
-            if(u<0||v<0||t<0)continue;
-            auto& s=depth[y*w+x];
-            float z=t*a.p.z+u*b.p.z+v*c.p.z;
-            if(s.depth>z)continue;
-            V n=(a.n*t+b.n*u+c.n*v).unit();
-            if(n.z<0)n=n*(-1);
-            n.y=-n.y;
-            s={z,n,t*a.u+u*b.u+v*c.u,t*a.v+u*b.v+v*c.v,part};
+        int total=w*h;
+        plate.resize(total);pixels.resize(total);
+        near.resize(total);far.resize(total);
+        surface.resize(total);scratch.resize(total);soft.resize(total);
+        for(int y=0;y<h;y++)for(int x=0;x<w;x++){
+            float a=x/float(w),b=y/float(h);
+            float q=hypotf((a-.72f)*1.3f,(b-(mobile?.705f:.44f))*(mobile?2.5f:1.1f));
+            float glow=lobe(q*3.f);
+            float floor=smooth((b-(mobile?.80f:.60f))/(mobile?.2f:.4f));
+            float grain=cosf(73*x+351.23f*y)*.55f;
+            V c=(mobile?V{2,21,44}:V{4,19,38})+V{4,14,28}*glow+V{1,10,22}*(floor*(.27f+.73f*a));
+            plate[y*w+x]=rgb(c+V{1,1,1}*grain);
         }
     }
     V source(int x,int y)const{return toV(original[clamp(y,0,sh-1)*sw+clamp(x,0,w-1)]);}
@@ -132,116 +113,7 @@ struct Film {
         return mix(mix(source(a,b),source(a+1,b),x-a),mix(source(a,b+1),source(a+1,b+1),x-a),y-b);
     }
     float radius()const{return mobile?39.0f:54.5f;}
-    void prepare(){
-        plate.resize(w*h);
-        V ball=frames.front().center;
-        for(int y=0; y<h; y++)for(int x=0;x<w;x++){
-            int i=y*w+x;
-            V p=source(x,y);
-            // Limit illumination to the photographic region, clear of every
-            // UI label and control. Reconstruct unlit areas from neutral film.
-            V dark=mobile?V{2,22,45}:V{5,21,41};
-            float blank=mobile?smooth((y-466)/22.f)*max(smooth((x-258)/27.f),smooth((y-496)/25.f))
-                       :smooth((y-73)/26.f)*max(smooth((x-736)/36.f),smooth((y-651)/45.f));
-            if(mobile){
-                if(y>934){
-                    float f=smooth((y-934)/23.f);
-                    float travel=(y-934)*.95f;
-                    V shadow=mix(sample(x+travel,934),V{2,19,42},smooth((y-934)/82.f));
-                    p=mix(p,shadow,f*smooth((x-164)/88.f));
-                }
-            }else{
-                if(y>873 && x<125)p=mix(p,source(32,y),smooth((y-873)/36.f)*smooth((125-x)/34.f));
-                if(x>=1168 && y>=890){
-                    float t=smooth((x-1168)/14.f)*smooth((y-890)/13.f)*smooth((963-y)/14.f);
-                    float r=sat((y-891)/71.f);
-                    p=mix(p,mix(source(x,891),source(x,962),r),t);
-                }
-            }
-            float dist=hypotf(x+.5f-ball.x,y+.5f-ball.y);
-            p=mix(dark,p,blank);
-            if(dist < radius()+18){
-                // Interpolate the unoccluded plate on either side of the ball.
-                float reach=radius()+20;
-                V unlit=mix(sample(ball.x-reach,y),sample(ball.x+reach,y),sat((x-ball.x+reach)/(2*reach)));
-                p=mix(unlit,p,smooth((dist-radius()-3)/15.f));
-            }
-            plate[i]=rgb(p);
-            const auto &s=depth[i];
-            if(s.id<0)continue;
-            float width=s.id?1.f:(1-cosf(tau*s.v))*.5f;
-            float polish=s.id?cosf(28*tau*s.v):cosf(12*tau*width);
-            float mask=smooth((p.z-50)/70.f)*smooth((p.x-9)/26.f);
-            if(!s.id) mask*=smooth(width*10)*smooth(10*(1-width));
-            else mask*=smooth((1-s.u)*8);
-            if(mask<0.001f)continue;
-            float inc=1-abs(s.n.z);
-            float fresnel=.045f+.955f*powf(inc,5.f);
-            fragments.push_back({i,{x+.5f,y+.5f,s.depth},s.n,tau*s.u,
-                                 .59f+.41f*polish,mask,fresnel,s.id});
-        }
-        depth.clear();
-        depth.shrink_to_fit();
-        cerr<<"FILM "<<name<<" lit samples "<<fragments.size()<<" of "<<w*h<<"\n";
-    }
-    // A fresh depth pass is rendered from the animated Blender vertices for
-    // every output frame. The original projection acts as the light map.
-    void buildStage(){
-        ifstream in("render/"+name+".wave",ios::binary);
-        int sz[2];readBlock(in,sz,2);
-        if(sz[0]!=36 || sz[1]!=int(band.size()))throw runtime_error("wave size");
-        wave.resize(sz[0],vector<Pose>(sz[1]));
-        for(auto& v:wave)readBlock(in,v.data(),v.size());
-        float dx=0,dy=0,dz=0;
-        for(auto& shot:wave)for(int i=0;i<sz[1];++i){
-            V diff=shot[i].p-band[i].p;
-            dx=max(dx,abs(diff.x));dy=max(dy,abs(diff.y));dz=max(dz,abs(diff.z));
-        }
-        cerr<<"WAVE "<<name<<" max xyz "<<dx<<" "<<dy<<" "<<dz<<"\n";
-        if(dx<30||dy<20||dz<50)throw runtime_error("no animated mesh");
-        lens.resize(w*h);
-        emptyStage=plate;
-        mask.resize(w*h,0.f);
-        x0=mobile?25:650; y0=mobile?376:0;
-        x1=w; y1=mobile?929:819;
-        const float cx=mobile?338:1100, cy=mobile?699:445;
-        const float rx=mobile?205:316, ry=mobile?208:340;
-        const float shear=mobile?-40:-30;
-        for(int y=y0;y<y1;y++)for(int x=x0;x<x1;x++){
-            const int i=y*w+x;
-            const float yy=(y-cy)/ry, xx=(x-cx-shear*yy)/rx;
-            const float d=sqrtf(xx*xx+yy*yy);
-            float alpha=smooth((1.21f-d)*9.f);
-            if(alpha<.001f)continue;
-            V dark=mobile?V{2,22,45}:V{5,21,41};
-            V caustic=V{5,23,49}*(.16f*lobe((d-.86f)/.49f));
-            V fill=dark+caustic;
-            // The foreground rail is a shallow diagonal arc. Keep it and
-            // the lower return in front, including their shallow depth of field.
-            float front=mobile?smooth((x+.94f*y-1156.f)/65.f):
-                smooth((x+.99f*y-1892.f)/64.f);
-            const float foot=smooth((yy-.652f)/.105f);
-            mask[i]=alpha*(1-front)*(1-foot);
-            emptyStage[i]=rgb(mix(toV(plate[i]),fill,mask[i]));
-        }
-    }
-    V samplePlate(float s,float t)const{
-        s=clamp(s-.5f,0.f,float(w)-1.01f);
-        t=clamp(t-.5f,0.f,float(h)-1.01f);
-        int x=int(s),y=int(t),i=y*w+x;
-        return mix(mix(toV(plate[i]),toV(plate[i+1]),s-x),
-                   mix(toV(plate[i+w]),toV(plate[i+w+1]),s-x),t-y);
-    }
-    V illumination(float s,float t) const {
-        if(!mobile||s<467)return samplePlate(s,t);
-        const float dy=(t-699)/208,dx=(s-338+40*dy)/205;
-        float px=clamp(1100+dx*316-30*dy,0.f,float(refWidth-2));
-        float py=clamp(445+dy*340,0.f,float(reflection.size()/refWidth-2));
-        int x=int(px),y=int(py);
-        auto at=[&](int i, int j){return toV(reflection[j*refWidth+i]);};
-        V ext=mix(mix(at(x,y),at(x+1,y),px-x),mix(at(x,y+1),at(x+1,y+1),px-x),py-y);
-        return mix(samplePlate(s,t),ext,smooth((s-467)/36.f));
-    }
+
     static V cubic(V a,V b,V c,V d,float t){
         V p=(c-a)*.5f, q=(d-b)*.5f;
         return b + (p+((c-b)*3.f-p*2.f-q+((b-c)*2.f+p+q)*t)*t)*t;
@@ -256,119 +128,151 @@ struct Film {
             vertices[i]={cubic(a[i].p,b[i].p,c[i].p,d[i].p,weight),
                          cubic(a[i].n,b[i].n,c[i].n,d[i].n,weight).unit()};
         }
-        for(int y=y0;y<y1;y++)fill(lens.begin()+y*w+x0,lens.begin()+y*w+x1,Patch{});
+
+        fill(near.begin(),near.end(),Patch{});
+        fill(far.begin(),far.end(),Patch{});
         for(auto [ia,ib,ic]:tessellation){
-            const auto& a=vertices[ia]; const auto& b=vertices[ib];const auto& c=vertices[ic];
+            const auto& a=vertices[ia];const auto& b=vertices[ib];const auto& c=vertices[ic];
             V u=b.p-a.p,v=c.p-a.p;
             float det=u.x*v.y-u.y*v.x;
             if(fabsf(det)<1e-6f)continue;
-            int left=max(x0,int(min({a.p.x,b.p.x,c.p.x})));
-            int right=min(x1-1,int(max({a.p.x,b.p.x,c.p.x})));
-            int top=max(y0,int(min({a.p.y,b.p.y,c.p.y})));
-            int bottom=min(y1-1,int(max({a.p.y,b.p.y,c.p.y})));
+            int left=max(0,int(min({a.p.x,b.p.x,c.p.x})));
+            int right=min(w-1,int(max({a.p.x,b.p.x,c.p.x})));
+            int top=max(0,int(min({a.p.y,b.p.y,c.p.y})));
+            int bottom=min(h-1,int(max({a.p.y,b.p.y,c.p.y})));
+            // Screen-space footprint of both weave directions.
+            float du=band[ib].v-band[ia].v, dv=band[ic].v-band[ia].v;
+            float dt=hypotf(v.y*du-u.y*dv,u.x*dv-v.x*du)/fabsf(det);
+            du=band[ib].u-band[ia].u; dv=band[ic].u-band[ia].u;
+            float ds=19*hypotf(v.y*du-u.y*dv,u.x*dv-v.x*du)/fabsf(det);
             for(int y=top;y<=bottom;y++)for(int x=left;x<=right;x++){
                 float px=x+.5f-a.p.x,py=y+.5f-a.p.y;
                 float f=(px*v.y-py*v.x)/det,g=(u.x*py-u.y*px)/det,e=1-f-g;
                 if(e<-.00001f||f<-.00001f||g<-.00001f)continue;
                 float z=e*a.p.z+f*b.p.z+g*c.p.z;
-                auto& frag=lens[y*w+x];
-                if(z<frag.depth)continue;
-                V tex=band[ia].p*e+band[ib].p*f+band[ic].p*g;
+                int index=y*w+x;
+                auto& back=far[index];auto& front=near[index];
+                if(z<back.depth)continue;
                 V n=(a.n*e+b.n*f+c.n*g).unit();
                 if(n.z<0)n=n*(-1);
                 n.y*=-1;
-                frag={z,n,tex.x,tex.y};
+                float s=(e*band[ia].u+f*band[ib].u+g*band[ic].u)*19;
+                float t=e*band[ia].v+f*band[ib].v+g*band[ic].v;
+                Patch next={z,n,s,t,ds,dt};
+                if(z>=front.depth){
+                    if(z-front.depth>2) back=front;
+                    front=next;
+                }else if(front.depth-z>2)back=next;
             }
-        }
-        const float time=tau*tick/360.f;
-        const float power=fabsf(sinf(time))+.42f*fabsf(sinf(2*time));
-        const Frame& frame=frames[tick];
-        #pragma omp parallel for schedule(static)
-        for(int y=y0;y<y1;y++) for(int x=x0;x<x1;x++){
-            int index=y*w+x;
-            const Patch& hit=lens[index];
-            V prev=toV(pixels[index]);
-            V base=toV(plate[index]);
-            V clear=toV(emptyStage[index])+(prev-base)*(1-mask[index]);
-            if(hit.depth<-999.f){
-                pixels[index]=rgb(clear);
-                continue;
-            }
-            float trail=1-smooth(((y-(mobile?699.f:445.f))/(mobile?208.f:340.f)-.652f)/.105f);
-            float fore=mobile?smooth((x+.94f*y-1156.f)/65.f):
-                smooth((x+.99f*y-1892.f)/64.f);
-            const float dx=hit.s-x-.5f,dy=hit.t-y-.5f;
-            V col=illumination(hit.s,hit.t);
-            // Interpolate the glints inside the moving material rather
-            // than leaving their original, stationary silhouette behind.
-            if(hit.s>0 && hit.t>0 && hit.s<w && hit.t<h){
-                int k=int(hit.s)+int(hit.t)*w;
-                col=glare(col,V{.03f,.1f,.22f}*(.22f*mask[k]*power));
-            }
-            float edge=powf(1-hit.n.z,3.5f);
-            V pos={x+.5f,y+.5f,hit.depth};
-            V l=(frame.light-pos).unit();
-            V view=V{0,0,1};
-            V halfDir=(l+view).unit();
-            V refl=hit.n*(2*hit.n.z)-view;
-            float soft=lobe(42*(1-sat(hit.n.dot(halfDir))));
-            float strip=lobe(19*(refl.x-.5f*sinf(time*2+1.1f)));
-            float glint=lobe(68*(refl.y-.6f*cosf(2*time)));
-            float front=sat(.5f+.5f*(frame.center-pos).unit().dot(hit.n));
-            float spark=lobe(.012f*(frame.center.x-pos.x))*front;
-            float alpha=trail*(1-fore);
-            // Anti-alias each silhouette against the dark cavity.
-            if(x>x0 && x+1<x1 && y>y0 && y+1<y1){
-                int count=(lens[index-1].depth< -999)+(lens[index+1].depth< -999)
-                    +(lens[index-w].depth< -999)+(lens[index+w].depth< -999);
-                alpha*=1-.18f*count;
-            }
-            float shimmer=sat(power*.48f+.01f*sqrtf(dx*dx+dy*dy));
-            float spec=shimmer*(.21f*soft+.17f*strip+.13f*glint+.11f*edge);
-            V env=V{.68f,.85f,1.f}*spec+V{.02f,.24f,.73f}*(shimmer*.29f*spark);
-            col=glare(col*(1-.11f*shimmer*(1-glint)),env);
-            pixels[index]=rgb(mix(clear,col,alpha));
         }
     }
-    void illuminate(int tick) {
-        const Frame frame=frames[tick];
-        float time=tau*tick/360;
-        pixels=plate;
+    static float wrap(float a, float width){
+        return lobe((1-cosf(a))/width);
+    }
+    V lightSilk(V base, const Patch& g,int x,int y,float phase,const Frame& orb)const {
+        if(g.depth<-9900)return base;
+        const float s=g.s, t=g.t;
+        V pos={x+.5f,y+.5f,g.depth};
+        V light=(orb.light-pos).unit();
+        V halfDir=(light+V{0,0,1}).unit();
+        V n=g.n;
+        float face=sat(n.z);
+        float fresnel=powf(1-face,3);
+        float edge=min(t,1-t)/max(.0001f,g.dt);
+        float hem=lobe((edge-.7f)/.9f);
+        V refl=n*(2*face)-V{0,0,1};
+        float furnace=lobe(21*(1-abs(n.dot(halfDir))));
+        float sky=lobe(4.5f*(refl.y-.33f*sinf(phase*2+.5f*s)));
+        float windows=lobe(12.f*(refl.x+.32f*cosf(phase+s*.72f)));
+        float key=s*.915f-2*phase-.31f*sinf(phase)+.58f*sinf(4*t+.7f*s);
+        float drift=wrap(key+.49f,.28f);
+        float wave=wrap(key+.17f,.051f);
+        float flash=wrap(2.27f*s-3*phase+.5f*cosf(phase)+1.45f*t,.064f);
+        float crossing=lobe((s-14.5f)/1.45f)+lobe((s-5.4f)/1.45f);
+        float glimpse=wrap(5*t+.72f*s-2*phase,.18f);
+        float pool=.30f+.48f*drift+.29f*windows+.58f*furnace+.17f*flash;
+        // Integrate long parallel filaments, fading high frequencies at
+        // glancing angles instead of introducing a moiré in the weave.
+        const float thread=tau*13.4f*t+.14f*sinf(1.25f*s-2*phase+t*4);
+        const float width=tau*13.4f*g.dt;
+        float strong=wrap(thread,.108f+.2f*width)*smooth((3.4f-width)/2.2f);
+        float fine=wrap(thread*4+.66f,.175f+.39f*width)*smooth((3.05f-4*width)/2.1f);
+        float fine2=wrap(thread*7-.16f,.24f+.55f*width)*smooth((2.94f-7*width)/2.1f);
+        float fold=.5f+.5f*cosf(thread*.293f+.53f*s-1.1f*sinf(phase));
+        float luster=.21f+.56f*strong+.27f*fine+.12f*fine2+.21f*fold;
+        float gauze=.67f+.28f*fold+.17f*strong+.24f*fresnel;
+        float pearl=(.085f+.43f*sky+.40f*windows+.47f*fresnel+.53f*furnace)*(.51f+.83f*luster);
+        float spark=pool*(.86f*strong+.38f*fine+.44f*wave+.35f*glimpse+.27f*flash)+.51f*hem;
+        float warmth=sat(.78f*wave+.4f*furnace+.21f*glimpse);
+        V cold={.48f,.71f,1};
+        V pearlLight=mix(cold,V{1.f,.93f,.83f},warmth);
+        V ice=mix(V{.22f,.42f,.83f},V{.67f,.85f,1.f},sky);
+        float sapphire=lobe((pos.x-orb.center.x)/(110.f*(mobile?.61f:1.f)))*
+                       lobe((pos.y-orb.center.y)/(230.f*(mobile?.61f:1.f)));
+        float veil=smooth((t+.001f)/.095f)*smooth((1.001f-t)/.098f);
+        float falloff=(.55f+.45f*veil);
+        float back=sat((-g.depth-45)/(mobile?165.f:300.f));
+        float transmission=sat((.31f+.35f*gauze+.26f*pearl+.23f*strong+.21f*hem)*falloff);
+        V radiance=V{.017f,.057f,.162f}+V{.052f,.174f,.71f}*(sapphire*.53f);
+        radiance=radiance+ice*(pearl*.77f+.18f*luster)+pearlLight*(spark*.95f);
+        radiance=radiance*(1-.275f*back-.17f*crossing);
+        radiance=radiance+V{.51f,.74f,1.f}*(hem*.32f);
+        auto expose=[](float c){
+            return 255.f*(1-expf(-1.26f*max(0.f,c)));};
+        V cl={expose(radiance.x),expose(radiance.y),expose(radiance.z)};
+        return mix(base,cl,transmission);
+    }
+    void diffuse(const vector<V>& src,vector<V>& dst,int r,int d){
+        int count=d==1?h:w, dim=d==1?w:h;
         #pragma omp parallel for schedule(static)
-        for(int i=0;i<(int)fragments.size();++i){
-            const auto &g=fragments[i];
-            V base=toV(plate[g.offset]);
-            V l=(frame.light-g.pos).unit();
-            V halfDir=(l+V{0,0,1}).unit();
-            float ndh=sat(g.n.dot(halfDir));
-            float spec=lobe(25*(1-ndh));
-            // The key sweeps the ribbed return before crossing the ring.
-            float a=g.phase-time-.53f*sinf(time)-.12f*sinf(2*time);
-            float phi=g.id==0?a-3.98f:a-1.9f;
-            float key=lobe(23*(1-cosf(phi)));
-            float floor=lobe(5*(1-sinf(2*phi)));
-            float thin=lobe(126*(1-cosf(phi+.076f*g.polish)));
-            float trail=lobe(42.f*(1.f-cosf(a-time+.4f*g.polish)));
-            float pulse=.5f-.5f*cosf(time);
-            float amount=.48f*key+.27f*floor+.56f*thin+.28f*spec+.36f*trail;
-            // Reflect the blue orb along the actual curved surface. Fresnel
-            // lifts the rim as the foreground pass approaches the camera.
-            V ray=(frame.center-g.pos).unit();
-            float glancing=sat(g.n.dot(ray));
-            float focus=lobe(12.f*(1.f-glancing));
-            float streak=lobe((g.pos.x-frame.center.x)*.011f);
-            float glow=sat((frame.center.z-32.f)/268.f);
-            float blue=g.mask*(.45f*focus+.32f*streak+.23f*g.edge)*(.03f+.68f*glow);
-            base=glare(base,V{.022f,.35f,.99f}*blue);
-            base=base*(1.f-.16f*pulse*(1.f-trail)*g.mask);
-            float gleam=(.24f+g.polish*.76f)*amount+g.edge*.24f*spec;
-            float weight=g.mask*(.5f+.5f*sat((base.z-68)/110.f));
-            // A narrow warm softbox crosses a broader blue sky reflection.
-            V fill=mix(V{.42f,.69f,1},V{1,.9f,.76f},.19f+.81f*thin);
-            base=base*(1-.075f*weight*(1-key)*(1-floor));
-            pixels[g.offset]=rgb(glare(base,fill*(gleam*weight)));
+        for(int i=0;i<count;i++){
+            const int o=d==1?i*w:i;
+            auto get=[&](int j){return src[o+clamp(j,0,dim-1)*d];};
+            V sum{};
+            for(int j=-r;j<=r;j++)sum=sum+get(j);
+            for(int j=0;j<dim;j++){
+                dst[o+j*d]=sum*(1.f/(2*r+1));
+                sum=sum+get(j+r+1)-get(j-r);
+            }
         }
+    }
+    void illuminate(int tick){
+        const float phase=tau*(tick%360)/360;
+        const Frame frame=frames[tick%360];
         renderBand(tick);
+        #pragma omp parallel for schedule(static)
+        for(int y=0;y<h;y++)for(int x=0;x<w;x++){
+            int i=y*w+x;
+            V base=toV(plate[i]);
+            V a=lightSilk(base,far[i],x,y,phase,frame);
+            surface[i]=lightSilk(a,near[i],x,y,phase,frame);
+        }
+        // Diffuse energy from the bright crests and the shallow foreground.
+        int r=mobile?3:5;
+        diffuse(surface,scratch,r,1);
+        diffuse(scratch,soft,r,w);
+        diffuse(soft,scratch,r,1);
+        diffuse(scratch,soft,r,w);
+        #pragma omp parallel for schedule(static)
+        for(int y=0;y<h;y++)for(int x=0;x<w;x++){
+            int i=y*w+x;
+            auto& hit=near[i];
+            float dof=hit.depth<-9999?.26f:smooth((hit.depth-(mobile?158:260))/(mobile?94.f:174.f));
+            float fade=hit.depth<-9999?0:smooth((-hit.depth-122)/168.f);
+            float blend=.05f+.72f*dof+.15f*fade;
+            if(x>0&&x+1<w&&y>0&&y+1<h){
+                for(int d:{-1,1,-w,w})if(abs(near[i+d].depth-hit.depth)>68.f)blend=max(blend,.29f);
+            }
+            V a=mix(surface[i],soft[i],sat(blend));
+            V glow=soft[i]*(.115f*sat((soft[i].z-70)/130.f));
+            a=a+glow;
+            const float k=y/float(h);
+            if(k>.78f && hit.depth<-9999){
+                int ry=clamp(int(h*(1.68f-k*.96f)+6*sinf(phase+x*.003f)),0,h-1);
+                a=a+soft[ry*w+x]*(.21f*smooth((k-.78f)/.19f));
+            }
+            pixels[i]=rgb(a);
+        }
     }
     // Ray-sphere intersection for the independent foreground pass. Bake
     // a loop atlas so the ball can cross the portal during a scroll.
@@ -428,9 +332,9 @@ struct Film {
             error+=abs(int(first[i][k])-int(pixels[i][k]));
         cerr<<"LOOP "<<name<<" endpoint mean absolute RGB error "<<double(error)/(3*w*h)<<"\n";
         if(error>size_t(w*h/50))throw runtime_error("film loop");
-        for(int tick=0;tick<360;tick+=test?90:1){
+        for(int tick=0;tick<360;tick+=test?30:1){
             illuminate(tick);
-            if(test || tick==41 || tick==110 || tick==230 || tick==298){
+            if(test || tick%45==0 || tick==27 || tick==157 || tick==345){
                 webp("render/"+name+"-"+to_string(tick)+".webp",w,h,(unsigned char*)pixels.data(),3,91);
             }
             if(!test && fwrite(pixels.data(),3,w*h,stdout)!=size_t(w*h))throw runtime_error("encoder");

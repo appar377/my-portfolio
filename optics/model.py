@@ -1,8 +1,8 @@
-"""Model the fluted band, the lower return, and a suspended sapphire in Blender.
+"""A continuous shot-silk ribbon. One edge arrives at the lower left, crosses under the eye and returns above the far side.
 Orthographic camera units are 100px. Keep the two art directions independent.
 Run with blender -b --factory-startup --python optics/model.py.
 """
-from math import sin, cos, tau, sqrt
+from math import sin, cos, tau, sqrt, exp
 from pathlib import Path
 import bpy
 import struct
@@ -32,144 +32,182 @@ def glass(name, color, index):
     return material
 
 
-crystal = glass("Optical glass", (0.82, 0.925, 1), 1.52)
+crystal = glass("Silver voile", (0.57, 0.81, 1.0), 1.47)
 blue = glass("Blue glass", (0.012, 0.052, 0.81), 1.61)
 
 
-def film(name, width, height, outer, inner, center, mobile=False):
+def film(name, width, height, outer, center, mobile=False):
     def world(x, y, z):
         return ((x - width/2)/100, (height/2 - y)/100, z/100)
     def pixel(v):
         return (width/2+100*v.x, height/2-100*v.y, 100*v.z)
 
-    def lens(t, v):
-        # Extruded elliptical section with twelve polish channels. The major
-        # circle turns in depth. The near and far sides are not coplanar.
-        fraction = (1 - cos(v)) / 2
-        cx, cy, rx, ry, shear = [x+(y-x)*fraction for x, y in zip(outer, inner)]
-        rib = 0.006 * (outer[2]-inner[2]) * sin(12*tau*fraction)
-        x = cx + (rx+rib)*cos(t) + shear*sin(t)
-        y = cy + (ry+rib)*sin(t)
-        z = -0.65*outer[2]*cos(t) + 0.06*outer[2]*sin(t)
-        z += (0.60*(outer[2]-inner[2]) + rib*2)*sin(v)
-        return world(x, y, z)
+    # Irregular path in optical camera coordinates. Columns give the centre,
+    # half width, roll, local lift amplitude, side sway, and torsional freedom.
+    # The two crossings sit on opposite sides of the focal plane.
+    wide_path = [
+        (-120,1280, 238,155,-0.46, 188,144,0.96),
+        (86,1120, 168,132,0.17,176,123,1.07),
+        (238,930, 64,116,0.69,137,130,1.23),
+        (452,822,-59,114,0.17, 84,90,1.16),
+        (715,769,-185,108,-0.79,127,54,1.20),
+        (946,766,-262,92,-0.41,114,60,0.89),
+        (1154,720,-232,89,0.53,85,65,0.69),
+        (1304,606,-203,84,0.76,117,84,0.56),
+        (1358,398,-174,91,0.22,87,82,0.65),
+        (1306,220,-111,92,-0.57,68,99,0.82),
+        (1158,150, -16,90,-0.84,69,96,0.87),
+        (984,211, 83,94,-0.26,90,62,0.7),
+        (870,402,170,102,0.49,106,64,0.72),
+        (870,590,206,96,0.63,84,64,0.85),
+        (1019,745,244,100,0.78,107,74,1.02),
+        (1238,807,313,127,-0.18,146,110,1.13),
+        (1448,731,412,176,-0.66,194,134,1.26),
+        (1626,531,487,212,0.12,205,170,1.30),
+        (1860,273,522,227,0.52,245,184,1.25),
+        (2214,188,562,260,0.79,252,205,1.41),
+    ]
+    tall_path = [
+        (-624,1190,158,104,-0.46,158,100,1.13),
+        (-402,1114,97,96,0.17,144,110,1.32),
+        (-234,973,52,79,0.69,118,99,1.22),
+        (-69,891,-30,82,0.17,87,76,1.23),
+        (95,872,-101,71,-0.79,112,60,1.16),
+        (225,876,-179,62,-0.41,85,51,0.9),
+        (350,851,-161,56,0.53,73,44,0.85),
+        (449,785,-127,56,0.76,68,62,0.72),
+        (501,668,-88,62,0.22,63,57,0.64),
+        (476,557,-47,58,-0.57,42,74,0.79),
+        (385,528, 0,59,-0.84,39,66,0.98),
+        (271,556,48,64,-0.26,48,42,0.84),
+        (190,665,116,65,0.49,60,47,0.77),
+        (174,774,146,59,0.63,60,40,0.91),
+        (249,878,162,71,0.78,76,66,1.1),
+        (385,912,193,93,-0.18,116,77,1.14),
+        (515,846,247,127,-0.66,142,98,1.25),
+        (640,703,299,147,0.12,154,107,1.33),
+        (815,595,322,162,0.52,175,139,1.31),
+        (1069,524,365,169,0.79,199,146,1.34),
+    ]
+    path = tall_path if mobile else wide_path
+    N, M, keys = (len(path)-1)*30, 65, 36
 
-    def sweep(t, v):
-        # Cubic rail turns around the front foot of the ring.
-        p = ((-100,928),(-20,825),(208,916),(407,864)) if mobile else (
-             (182,1084),(286,665),(846,772),(1172,744))
-        k = 1 - t
-        x, y = [k**3*a+3*k*k*t*b+3*k*t*t*c+t**3*d for a,b,c,d in zip(*p)]
-        dx, dy = [3*k*k*(b-a)+6*k*t*(c-b)+3*t*t*(d-c) for a,b,c,d in zip(*p)]
-        norm = sqrt(dx*dx+dy*dy)
-        r = (33 if mobile else 56+58*k**5)*(1+0.011*cos(28*v))
-        return world(x - dy/norm*r*cos(v), y+dx/norm*r*cos(v), r*sin(v)+200*k-120*t)
+    def guide(u):
+        k = min(len(path)-2, int(u))
+        p = u-k
+        a,b,c,d = [path[max(0,min(len(path)-1,k+j))] for j in (-1,0,1,2)]
+        return tuple(bi + .5*p*((ci-ai)+p*((2*ai-5*bi+4*ci-di)+p*(3*(bi-ci)+di-ai)))
+                     for ai,bi,ci,di in zip(a,b,c,d))
 
-    def solid(label, func, n, m, closed):
-        verts = [func(tau*i/n if closed else i/n,tau*j/m)
-                 for i in range(n if closed else n+1) for j in range(m)]
-        faces = []
-        for i in range(n):
-            for j in range(m):
-                a = i*m+j
-                b = ((i+1) % n if closed else (i+1))*m+j
-                d = (j+1) % m - j
-                faces.append((a,a+d,b+d,b))
-        mesh = bpy.data.meshes.new(label)
-        mesh.from_pydata(verts,[],faces)
-        mesh.update()
-        obj = bpy.data.objects.new(label, mesh)
-        scene.collection.objects.link(obj)
-        obj.data.materials.append(crystal)
-        for polygon in mesh.polygons:
-            polygon.use_smooth = True
-        return obj
+    def spine(u, phase):
+        x,y,z,r,roll,lift,sway,twist = guide(u)
+        # A gust runs down the length from the incoming train, around the
+        # loop and into the foreground. The free selvages lag the centre.
+        p = phase+.165*sin(phase-.42)+.044*sin(phase*3+.8)
+        a = u*.795-p*2.0
+        b = u*1.36-p*3.0
+        wind = .67*sin(a-1.9)+.25*sin(b+.82)+.11*sin(2.34*u-p*4.0)
+        bank = .59*sin(.629*u-2*p+.49)+.26*sin(1.23*u-3*p+2.12)+.19*sin(p+.3)
+        # Shape the first frame without forcing the whole material to
+        # stop together at the loop join.
+        arch = exp(-.038*(u-10.25)**2)
+        turn = sin(phase*2+.43*sin(phase))
+        x += sway*bank - (43 if mobile else 102)*arch*turn
+        y += lift*wind + (21 if mobile else 41)*arch*sin(2*p+.58)
+        z += lift*(1.18*cos(a-.55)+.5*cos(b-.1)) + (69 if mobile else 125)*arch*cos(p*2+u*.41)
+        # Leave breathing room for the words and the navigation. The outer
+        # silhouette is still free to fly past the sides and the lower edge.
+        if mobile:
+            if y<541: y=541+(y-541)/(1+(541-y)*.043)
+        else:
+            if y<147: y=147+(y-147)/(1+(147-y)*.026)
+            if 1.8 < u < 5.4 and y<746:
+                protect = exp(-.68*(u-3.4)**2)
+                y += protect*(746-y)*.9
+        roll += twist*(.80*sin(a+.16)+.38*sin(b+.76)+.21*sin(1.69*u-4*p+.23))
+        r *= 1+.10*sin(b+.34)+.085*cos(.5*u-p)
+        return x,y,z,r,roll,twist,a,b,p
 
-    band = solid(name+" / fluted lens",lens,320,160,True)
-    rail = solid(name+" / return",sweep,152,96,False)
-
-    # Shape keys make the glass loop a flexible three-dimensional ribbon.
-    # Anchor its foot in the lower rail. The travelling, out-of-phase waves
-    # move the two rims independently, changing both thickness and normals.
-    base_key = band.shape_key_add(name="Optical reference", from_mix=False)
-    flutter_frames = 36
-    def ribbon(phase):
-        yaw = 0.49*sin(phase*2+0.38*sin(phase))
-        pitch = 0.22*sin(phase*3-0.35*sin(phase))
-        roll = 0.15*sin(phase*2) + 0.085*sin(phase)
-        scale = 0.91 if mobile else 1
-        for i in range(320):
-            t = tau*i/320
-            # Free crest, damp the glass by the base. Avoid a screen-space
-            # deformation by rebuilding each cross-section in the local frame.
-            anchor = min(1.0,max(0.0,(0.94-sin(t))*1.09))
-            anchor = anchor*anchor*(3-2*anchor)
-            w = anchor * scale
-            crest = (0.09*sin(2*t-3*phase)+0.045*sin(3*t+2*phase))*sin(phase)
-            radial = outer[2]*crest*w
-            tw = (0.11*sin(2*t+phase*3)*sin(phase)+0.06*sin(2*phase))*w
-            for j in range(160):
-                idx = i*160+j
-                a,b,c = pixel(base_key.data[idx].co)
-                x,y = a-outer[0], b-outer[1]
-                half = 0.5*(1-cos(tau*j/160))
-                shoulder = (half-0.5)*(outer[2]-inner[2])
-                x += radial*cos(t)
-                y += radial*sin(t)
-                c += w*outer[2]*(0.11*sin(3*t-phase*4)*sin(phase)+0.055*sin(3*phase))
-                c += shoulder*tw*2
-                # Yaw about the shallow axis of the existing elliptical lens.
-                # Limit the X compression, so the opening stays clear.
-                rot = yaw*w
-                x,c = x*cos(rot)-c*sin(rot), x*sin(rot)+c*cos(rot)
-                rot = pitch*w
-                y,c = y*cos(rot)-c*sin(rot), y*sin(rot)+c*cos(rot)
-                rot = roll*w
-                x,y = x*cos(rot)-y*sin(rot), y*cos(rot)+x*sin(rot)
-                x += outer[2]*w*(0.096*sin(phase*2)+0.071*sin(phase))
-                y += outer[3]*w*(0.088*sin(phase*3)+0.082*sin(phase*2))
-                # An asymmetric soft constraint leaves space for the title.
-                inc = x-(a-outer[0])
-                if inc<0 and not mobile:
-                    x = (a-outer[0])+inc/(1-0.012*inc)
-                if mobile:
-                    x = a-outer[0]+inc*0.75
-                    rise = y-(b-outer[1])
-                    if rise<0:
-                        y = b-outer[1]+rise/(1-0.018*rise)
-                yield world(outer[0]+x,outer[1]+y,c)
-
-    # Sample evaluated Blender normals, not a morph of the finished image.
-    # The C++ renderer samples this cyclic spline at every exposure.
-    band.data.update()
-    shape_keys = []
+    def geometry(phase):
+        centers = [spine(i/30,phase) for i in range(N+1)]
+        for i,(x,y,z,r,roll,tw,a,b,p) in enumerate(centers):
+            u=i/30
+            prev, following = centers[max(0,i-1)],centers[min(i+1,N)]
+            dx,dy,dz = (following[j]-prev[j] for j in range(3))
+            flat=sqrt(dx*dx+dy*dy)
+            mag=sqrt(flat*flat+dz*dz)
+            # Local transverse and binormal axes are orthonormal to the
+            # path in three-space. Integrate the folds at fixed yarn spacing.
+            ax,ay=-dy/flat,dx/flat
+            bx,by,bz=-dx*dz/(mag*flat),-dy*dz/(mag*flat),flat/mag
+            offsets = [(0,0)]
+            for j in range(1,M):
+                v=2*(j-.5)/(M-1)-1
+                edge = abs(v)**2
+                pitch = roll + .48*v*sin(a-.4) + .29*sin(b-4.2*v)
+                pitch += .16*sin(.93*u-2*p+8.9*v)+.073*sin(17.4*v+1.3*u-3*p)
+                pitch += tw*edge*.44*sin(2.33*u+2.8*v-4*p+1)
+                ox,oz=offsets[-1]
+                offsets.append((ox+2*r*cos(pitch)/(M-1),oz+2*r*sin(pitch)/(M-1)))
+            cx,cz=offsets[M//2]
+            for j,(ox,oz) in enumerate(offsets):
+                v=2*j/(M-1)-1
+                ox,oz=ox-cx,oz-cz
+                # A second, smaller wave runs along the loose edges.
+                curl=r*(v*v)*(.19*sin(1.95*u-4*p-1.38*v)+.071*cos(3.05*u-5*p+2.8*v))
+                oz += .75*curl
+                xx,yy=x+ax*ox+bx*oz, y+ay*ox+by*oz+curl
+                if mobile and yy<505 and xx<283:
+                    yy += (505-yy)*min(1,(283-xx)/72)
+                if not mobile:
+                    if yy<104:
+                        yy=104+(yy-104)/(1+.05*(104-yy))
+                    if 10.6 < u < 13.7 and xx<790:
+                        xx=790+(xx-790)/(1+.017*(790-xx))
+                    if 1.5 < u < 5 and yy<679:
+                        yy += (679-yy)*max(0,min(1,(534-xx)/132))
+                yield world(xx,yy,z+bz*oz)
+    base = list(geometry(0.))
+    faces = []
+    for i in range(N):
+        for j in range(M-1):
+            k=i*M+j
+            faces.append((k,k+1,k+1+M,k+M))
+    mesh = bpy.data.meshes.new("One uncut silk train")
+    mesh.from_pydata(base,[],faces)
+    mesh.update()
+    band=bpy.data.objects.new(name+" / floating ribbon",mesh)
+    scene.collection.objects.link(band)
+    band.data.materials.append(crystal)
+    for face in mesh.polygons:
+        face.use_smooth=True
+    band.shape_key_add(name="Wind 00",from_mix=False)
+    animation=[]
     with (out/(name+".wave")).open("wb") as stream:
-        stream.write(struct.pack("<2i",flutter_frames,len(band.data.vertices)))
-        for s in range(flutter_frames):
+        stream.write(struct.pack("<2i",keys,len(base)))
+        for s in range(keys):
             if s:
-                key = band.shape_key_add(name="Wave %02d" % s, from_mix=False)
-                for i,co in enumerate(ribbon(tau*s/flutter_frames)):
-                    key.data[i].co = co
-                shape_keys.append(key)
-                key.value = 1
+                key=band.shape_key_add(name="Wind %02d" % s,from_mix=False)
+                key.data.foreach_set("co",[v for pt in geometry(tau*s/keys) for v in pt])
+                key.value=1
+                animation.append(key)
             bpy.context.view_layer.update()
-            obj = band.evaluated_get(bpy.context.evaluated_depsgraph_get())
-            mesh = obj.to_mesh()
-            for v in mesh.vertices:
-                stream.write(struct.pack("<6f", *pixel(v.co), *v.normal))
+            obj=band.evaluated_get(bpy.context.evaluated_depsgraph_get())
+            eval_mesh=obj.to_mesh()
+            for v in eval_mesh.vertices:
+                stream.write(struct.pack("<6f",*pixel(v.co),*v.normal))
             obj.to_mesh_clear()
-            if s:
-                key.value = 0
-        for s,key in enumerate(shape_keys,1):
+            if s: key.value=0
+        for s,key in enumerate(animation,1):
             for d in (-1,0,1):
                 key.value = 1 if d==0 else 0
                 key.keyframe_insert(data_path="value",frame=1+(s+d)*10)
-            key.value = 0
+            key.value=0
     for curve in band.data.shape_keys.animation_data.action.fcurves:
-        for pt in curve.keyframe_points:
-            pt.interpolation = 'LINEAR'
+        for point in curve.keyframe_points:
+            point.interpolation='LINEAR'
     scene.frame_set(1)
-    print("WAVE", name, flutter_frames, len(base_key.data), "cyclic sample range 1..361")
+    print("SILK", name, N, M, keys, "continuous sections and keys")
 
     sx, sy, radius = center
     bpy.ops.mesh.primitive_uv_sphere_add(segments=88,ring_count=48,radius=radius/100,
@@ -211,13 +249,13 @@ def film(name, width, height, outer, inner, center, mobile=False):
     # Compact mesh stream for the offline C++ rasterizer. The UV phases
     # travel with the polished channels, independently of screen coordinates.
     with (out/(name+".mesh")).open("wb") as fp:
-        fp.write(struct.pack("<4i",width,height,2,361))
-        for obj,m,n in [(band,160,320),(rail,96,152)]:
+        fp.write(struct.pack("<4i",width,height,1,361))
+        for obj,m,n in [(band,M,N)]:
             mesh = obj.data
             mesh.calc_loop_triangles()
             fp.write(struct.pack("<2i",len(mesh.vertices),len(mesh.loop_triangles)))
             for v in mesh.vertices:
-                fp.write(struct.pack("<8f",*pixel(v.co),*v.normal,(v.index//m)/n,(v.index%m)/m))
+                fp.write(struct.pack("<8f",*pixel(v.co),*v.normal,(v.index//m)/n,(v.index%m)/(m-1)))
             for tri in mesh.loop_triangles:
                 fp.write(struct.pack("<3i",*tri.vertices))
         for frame in range(1,362):
@@ -225,10 +263,10 @@ def film(name, width, height, outer, inner, center, mobile=False):
             fp.write(struct.pack("<9f", *pixel(orb.location),*orb.rotation_euler,*pixel(key.location)))
     scene.frame_set(1)
     bpy.ops.wm.save_as_mainfile(filepath=str((out/(name+".blend")).resolve()),compress=True)
-    print("MODELED",name, len(band.data.vertices),len(rail.data.vertices),len(orb.data.vertices))
-    for obj in [orb,band,rail,cam,key]:
+    print("MODELED",name, len(band.data.vertices),len(orb.data.vertices))
+    for obj in [orb,band,cam,key]:
         bpy.data.objects.remove(obj,do_unlink=True)
 
 
-film("wide",1586,992,(1100,445,316,340,-30),(1103,443,170,253,-32),(1160,429,54.5))
-film("tall",506,1024,(338,699,205,208,-40),(333,701,105,146,-35),(355,696,39),True)
+film("wide",1586,992,(1100,445,316,340,-30),(1160,429,54.5))
+film("tall",506,1024,(338,699,205,208,-40),(355,696,39),True)
