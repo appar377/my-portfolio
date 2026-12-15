@@ -210,7 +210,7 @@ export function createPassage(surface: HTMLElement) {
       } else {
         // Use one fixed-size reflected texture on the compositor. Painting
         // an enormous gradient at a new size on each frame is expensive.
-        const scale = p.edge / 256;
+        const scale = Math.min(p.edge, Math.hypot(w, h) * .97) / 256;
         surface.style.setProperty("--sx", String(scale * p.ratio));
         surface.style.setProperty("--sy", String(scale));
         surface.style.setProperty("--gate", String(p.opacity));

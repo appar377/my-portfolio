@@ -2,6 +2,7 @@
 
 import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
+import { cameraFor } from "./scrollCamera";
 import { createPassage, type Passage } from "./OpticalPassage";
 
 const clamp = (n: number) => Math.min(1, Math.max(0, n));
@@ -63,6 +64,8 @@ function mountChapters(root: HTMLElement, surface: HTMLElement, layout: () => vo
   const prologue = root.querySelector<HTMLElement>(".prologue");
   if (!prologue || !chapters.length) return null;
   const film = prologue;
+  const camera = cameraFor(film);
+  const unlisten = camera.listen();
   const passage = createPassage(surface);
   let update = true;
   let active = false;
@@ -74,7 +77,6 @@ function mountChapters(root: HTMLElement, surface: HTMLElement, layout: () => vo
   const previous = chapters.map(() => "");
   const clear = (lock: HTMLElement) => {
     lock.removeAttribute("data-sailing");
-    lock.removeAttribute("data-hidden");
     lock.style.removeProperty("clip-path");
   };
   let distance = 0;
@@ -87,9 +89,13 @@ function mountChapters(root: HTMLElement, surface: HTMLElement, layout: () => vo
   function mode() {
     active = query.matches;
     root.toggleAttribute("data-depth", active);
-    if (!active) passage.suspend();
+    if (!active) {
+      passage.suspend();
+      camera.measure([], 0);
+    }
     previous.fill("");
     for (const { track, lock, face } of chapters) {
+      track.removeAttribute("data-present");
       track.style.removeProperty("--pin");
       clear(lock);
       face.style.removeProperty("--caption");
@@ -100,14 +106,18 @@ function mountChapters(root: HTMLElement, surface: HTMLElement, layout: () => vo
       face.style.removeProperty("transform-origin");
     }
     surface.hidden = true;
+    // Set the first pose synchronously. Otherwise the newly overlapping
+    // work chapter can paint in front of the film for one frame on WebKit.
+    update = true;
+    if (active) paint(window.scrollY);
     window.dispatchEvent(new Event("storylayout"));
-    measure();
+    layout();
   }
-  function paint(scroll: number) {
+  function paint(nativeY: number, now = performance.now()) {
     if (!active) return;
     const firstActive = film.dataset.fallback !== "true";
     if (update) {
-      starts = chapters.map(({ page }) => page.getBoundingClientRect().top + scroll);
+      starts = chapters.map(({ page }) => page.getBoundingClientRect().top + nativeY);
       width = document.documentElement.clientWidth;
       height = innerHeight;
       distance = Math.max(1, -parseFloat(getComputedStyle(chapters[0].page).marginBottom));
@@ -128,7 +138,10 @@ function mountChapters(root: HTMLElement, surface: HTMLElement, layout: () => vo
         return [x, Math.max(height * .17, Math.min(height * .8, y - Math.max(0, heights[i] - distance)))];
       });
       waypoints.unshift([width * 0.5, height * 0.5]);
+      camera.measure(starts, distance);
     }
+    const scroll = camera.sample(nativeY, now);
+    if (scroll !== nativeY) layout();
     // At the final stop, hold the whole sheet in place before releasing it
     // to document flow. A small scroll to focus a link must not close the iris.
     const times = starts.map((start, i) => {
@@ -143,12 +156,12 @@ function mountChapters(root: HTMLElement, surface: HTMLElement, layout: () => vo
       const exiting = flights[i + 1];
       const departure = exiting?.progress ?? (times[i + 1] || 0);
       const old = i < chapters.length - 1 && times[i + 1] === 1;
-      const hidden = old || times[i] === 0;
+      const hidden = old || times[i] === 0 || (arriving?.radius ?? 1) < .25;
       const state = hidden ? "away" : arriving ? "in" + arriving.progress :
         exiting ? "out" + exiting.progress : "read";
       if (!update && previous[i] === state) return;
       previous[i] = state;
-      lock.toggleAttribute("data-hidden", hidden);
+      track.toggleAttribute("data-present", !hidden);
       lock.toggleAttribute("data-sailing", !!(arriving || exiting));
       // One opacity drives the caption and its hit targets. Stopping on a
       // readable frame in either direction must leave the links usable.
@@ -181,8 +194,10 @@ function mountChapters(root: HTMLElement, surface: HTMLElement, layout: () => vo
           const { x, y, progress: t } = exiting;
           const [u, v] = waypoints[i+1];
           face.style.transformOrigin = `${px(u)} ${px(v + Math.max(0, heights[i] - distance))}`;
-          face.style.transform = move(x-u, y-v, 1 + 1.86 * ease(t / .54) ** 1.6,
-            (i % 2 ? -1 : 1) * 9 * ease(t / 0.62));
+          // Stop enlarging the previous image once it is fully covered.
+          const flightTime = Math.min(.47, t);
+          face.style.transform = move(x-u, y-v, 1 + 1.67 * ease(flightTime / .5) ** 1.65,
+            (i % 2 ? -1 : 1) * 6 * ease(flightTime / 0.57));
         } else {
           face.style.transformOrigin = "";
           face.style.transform = "";
@@ -261,6 +276,7 @@ function mountChapters(root: HTMLElement, surface: HTMLElement, layout: () => vo
       root.removeEventListener("focusin", reveal);
       root.removeAttribute("data-depth");
       window.removeEventListener("resize", measure);
+      unlisten();
       passage.dispose();
       observer.disconnect();
     },
@@ -359,7 +375,7 @@ export default function StudioMotion() {
       };
     }
     document.addEventListener("click", remember, true);
-    function paint() {
+    function paint(now: number) {
       raf = 0;
       if (needLayout) {
         needLayout = false;
@@ -367,7 +383,7 @@ export default function StudioMotion() {
         const positions = layers.map((el) => el.getBoundingClientRect());
         const top = window.scrollY;
         const narrow = Math.min(200, innerWidth * .19);
-        const boundary = story?.paint(top) ?? prologue?.nextElementSibling?.getBoundingClientRect().top ?? 0;
+        const boundary = story?.paint(top, now) ?? prologue?.nextElementSibling?.getBoundingClientRect().top ?? 0;
         layers.forEach((el, i) => {
           const pos = positions[i];
           const distance = Math.min(1, Math.max(-1, (pos.top + pos.height / 2 - h / 2) / h));

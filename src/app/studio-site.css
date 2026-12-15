@@ -501,15 +501,15 @@ body:has(> .passage:not([hidden])) > .site-header:not(.is-home)::before {
 }
 .aperture {
   position: absolute;
-  left: var(--eye-x);
-  top: var(--eye-y);
-  translate: -50% -50%;
+  left: 0;
+  top: 0;
+  will-change: translate, transform, opacity;
   width: 28%;
   aspect-ratio: 1;
   opacity: var(--peek);
   background: radial-gradient(ellipse, #cdeaff 0%, #90c5ff 1%, #0457e969 7%,
     #084eff3d 17%, transparent 62%);
-  transform: scale(calc(0.21 + var(--iris, 0) * 0.79));
+  transform: translate(-50%, -50%) scale(calc(0.21 + var(--iris, 0) * 0.79));
 }
 .film::before,
 .film::after {
@@ -524,6 +524,7 @@ body:has(> .passage:not([hidden])) > .site-header:not(.is-home)::before {
     linear-gradient(90deg, #05152988, transparent 48%),
     linear-gradient(155deg, transparent 57%, #456ba033 68%, transparent 82%);
   opacity: var(--approach);
+  will-change: opacity;
 }
 .film::after {
   background: linear-gradient(to top, #092144, transparent 47%);
@@ -2630,7 +2631,9 @@ main {
     position: relative;
     top: auto;
   }
-  .story[data-depth] .chapter-lock[data-hidden] {
+  /* Keep the incoming chapter off the film even before its first frame.
+     Clip the track, leaving its links available to native focus navigation. */
+  .story[data-depth] .chapter-track:not([data-present]) {
     opacity: 0;
     clip-path: inset(50%);
   }
@@ -2736,6 +2739,11 @@ main {
 .story[data-depth] .cinema {
   opacity: calc(1 - var(--veil, 0));
 }
+/* Keep the poster until the first frame. Drop its oversized paint layer
+   while the same pixels are supplied by the video. */
+.story[data-depth] .prologue[data-playing] .cinema {
+  background-image: none;
+}
 .film-title {
   will-change: opacity, transform;
 }
@@ -2786,7 +2794,11 @@ body:has(.story[data-depth]) .site-header.scrolled {
   clip-path: var(--mouth);
 }
 .passage[data-optics="light"]:is([data-scene="1"], [data-scene="2"])::before {
-  filter: brightness(1.3) saturate(.65);
+  background:
+    repeating-radial-gradient(circle closest-side, transparent 0, #ffffff80 1.2%, #d5e6ff4f 2.5%,
+      #09255d66 4%, #aac5f58f 6%, transparent 7%),
+    conic-gradient(#384e6a, #bbd1f2 8%, #f7fdff 12%, #3e6ea5 18%, #385575 37%,
+      #90b2df 49%, #fdffff 54%, #2c405e 74%, #587bc7 82%, #edfaff 85%, #384e6a);
 }
 @media (prefers-reduced-motion: reduce) {
   .passage { display: none; }

@@ -137,6 +137,21 @@ async function capture(page, name) {
     path: "release-check/" + name + ".png",
     animations: "disabled",
   });
+  if (/^(?:live|build)-\d+-(?:ja|en)(?:-return)?$/.test(name)) {
+    const {width, height} = page.viewportSize();
+    const patch = await sharp(frame).removeAlpha().extract({
+      left: Math.floor(width * .08), top: Math.floor(height * .63),
+      width: Math.floor(width * .84), height: Math.floor(height * .33),
+    }).raw().toBuffer();
+    let blue = 0, glint = 0;
+    for (let k = 0; k < patch.length; k += 3) {
+      if (patch[k] < 98 && patch[k+2] > patch[k]+18) blue++;
+      if (patch[k+2] > 126 && patch[k+2] > patch[k]+15) glint++;
+    }
+    const shadow = blue*3/patch.length, reflection = glint*3/patch.length;
+    console.log("HERO_PIXELS", name, shadow.toFixed(3), reflection.toFixed(3));
+    assert.ok(shadow > .42 && reflection > .018, "Film obscured on " + name);
+  }
   const shown = await sharp(frame)
     .resize({ width: 1200, withoutEnlargement: true })
     .webp({ quality: 89 })
@@ -242,6 +257,9 @@ async function exercise(browser, lang, width, height) {
     await page.evaluate(() => scrollTo({ top: 0, behavior: "instant" }));
     await page.waitForFunction(() =>
       document.querySelector(".passage").hidden && !document.querySelector("video").paused);
+    assert.ok(await page.evaluate(() =>
+      !document.elementFromPoint(innerWidth*.65,innerHeight*.78)?.closest(".chapter")));
+    await capture(page, name + "-return");
     if (onPhone) await page.locator(".menu-toggle").tap();
     const nav = onPhone ? ".mobile-nav" : ".desktop-nav";
     await page.locator(nav + ' a[href="#contact"]').click();

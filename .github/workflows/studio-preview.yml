@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   browser:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -24,9 +24,10 @@ jobs:
           node-version: "22"
       - name: Install isolated review tools
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq fonts-noto-cjk ffmpeg
-          npm install --ignore-scripts --no-package-lock --prefix "$RUNNER_TEMP/review" playwright-core@1.56.1 axe-core@4.10.3 sharp@0.34.5
+          network=(-o Acquire::Retries=3 -o Acquire::http::Timeout=25 -o Acquire::https::Timeout=25)
+          sudo apt-get "${network[@]}" update -qq
+          sudo apt-get "${network[@]}" install -y -qq --no-install-recommends fonts-noto-cjk ffmpeg
+          npm install --fetch-retries=3 --fetch-timeout=45000 --ignore-scripts --no-package-lock --prefix "$RUNNER_TEMP/review" playwright-core@1.56.1 axe-core@4.10.3 sharp@0.34.5
       - name: Load pinned visual references
         run: |
           mkdir -p "$RUNNER_TEMP/proofs"

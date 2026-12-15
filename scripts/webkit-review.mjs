@@ -15,6 +15,32 @@ await mkdir(dir, { recursive: true });
 
 async function still(page, tag) {
   const png = await page.screenshot({ path: dir + "/" + tag + ".png" });
+  if (tag.endsWith("-home") || tag.endsWith("-return")) {
+    // At both ends of the round trip, the bottom of the frame must contain
+    // the deep-blue moving silk rather than the pale first page.
+    const { width, height } = page.viewportSize();
+    const region = await sharp(png).removeAlpha().extract({
+      left: Math.floor(width * .08), top: Math.floor(height * .63),
+      width: Math.floor(width * .84), height: Math.floor(height * .33),
+    }).raw().toBuffer();
+    let count = 0, dark = 0, glints = 0;
+    for (let k = 0; k < region.length; k += 3) {
+      if (region[k] < 98 && region[k + 2] > region[k] + 18) dark++;
+      if (region[k + 2] > 126 && region[k + 2] > region[k] + 15) glints++;
+      count++;
+    }
+    const cover = await page.evaluate(() => ({
+      y: scrollY,
+      layer: document.elementFromPoint(innerWidth * .65, innerHeight * .78)?.closest(".chapter")?.id || "",
+      video: getComputedStyle(document.querySelector(".cinema")).opacity,
+      tracks: Array.from(document.querySelectorAll(".chapter-track")).map(el => getComputedStyle(el).opacity),
+    }));
+    const darkZone = +(dark/count).toFixed(3);
+    const lightZone = +(glints/count).toFixed(3);
+    console.log("WEBKIT_SILK", tag, JSON.stringify({ ...cover, darkZone, lightZone }));
+    if (cover.layer || cover.y !== 0 || cover.video !== "1" ||
+        !(darkZone > .42 && lightZone > .018)) report.errors.push([tag, "Film obscured"]);
+  }
   if (tag.endsWith("-work") || tag.endsWith("-contact")) {
     // A visible CSS aperture does not prove that the optical surface was painted.
     // The top strip is well away from the central window on either aspect ratio.
@@ -101,7 +127,7 @@ async function test(width, height, lang) {
       document.querySelector(".prologue").dataset.fallback === "true");
     log.media = await page.locator("video").evaluate((v) => [v.videoWidth, v.duration || 0,
       document.querySelector(".prologue").dataset.fallback === "true"]);
-    if (lang === "ja") await still(page, tag + "-home");
+    await still(page, tag + "-home");
     if (!log.media[2]) {
       assert.deepEqual(log.media, [phone ? 506 : 1586, 12, false]);
       assert.equal(await page.locator(".toggle-film,.timeline,.film-control,video[controls]").count(), 0);
@@ -131,6 +157,9 @@ async function test(width, height, lang) {
     }
     await page.evaluate(() => scrollTo({ top: 0, behavior: "instant" }));
     await page.waitForFunction(() => document.querySelector(".passage").hidden && scrollY === 0);
+    await page.waitForFunction(() => !document.querySelector("video").paused ||
+      document.querySelector(".prologue").dataset.fallback === "true");
+    await still(page, tag + "-return");
     if (phone) await tap(".menu-toggle");
     await tap((phone ? ".mobile-nav" : ".desktop-nav") + ' a[href="#contact"]');
     const visible = () => page.waitForFunction(() => {

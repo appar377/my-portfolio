@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { MoveDown } from "lucide-react";
 import type { Locale } from "@/i18n/routing";
+import { cameraFor } from "./scrollCamera";
 import { chapterLink } from "./chapterLink";
 import orbit from "@/content/orbit.json";
 import wideLens from "@/content/wide-lens.json";
@@ -57,10 +58,12 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
     const headline = root?.querySelector<HTMLElement>("h1");
     const deck = root?.querySelector<HTMLElement>(".film-deck");
     if (!root || !video || !ball) return;
+    const travelCamera = cameraFor(root);
     const portrait = matchMedia(tallQuery);
     const reduced = matchMedia("(prefers-reduced-motion: reduce)");
     let active = true;
     let visible = false;
+    let covered = false;
     let playRequest = 0;
     let request = 0;
     let lastPreference = reduced.matches;
@@ -77,8 +80,10 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
     let top = 0, runway = 0, landing = 0, overlap = 0, center = 0;
     let surge = 0, bank = 0;
     let lastIndex = -1;
+    let prevScroll = -1;
     let frameTime = 0;
     const camera = ball.parentElement!;
+    const glint = camera.querySelector<HTMLElement>(".aperture")!;
     const filmBox = root.firstElementChild as HTMLElement;
     const work = root.nextElementSibling?.querySelector<HTMLElement>(".chapter-work");
 
@@ -92,10 +97,13 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
       if (!active) return;
       if (lastPreference !== reduced.matches) loadSource();
       const quiet = reduced.matches || blocked;
-      const layoutChanged = dirty;
+      const nativeY = window.scrollY;
+      const position = quiet ? nativeY : travelCamera.sample(nativeY, now);
+      const layoutChanged = dirty || position !== prevScroll;
+      prevScroll = position;
       const elapsed = Math.min(50, Math.max(1, now - frameTime));
       frameTime = now;
-      if (dirty) {
+      if (layoutChanged) {
         dirty = false;
         if (resized) {
           resized = false;
@@ -115,14 +123,15 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
           center = Math.min(11, Math.max(5, filmBox.offsetWidth * .009));
         }
         const anchored = !quiet && overlap > 0;
-        const position = window.scrollY;
         aim = anchored ? ease((position - top) / runway) : 0;
         const revealed = anchored ? clamp(1 - (landing - position) / overlap) : 0;
         const port = portrait.matches;
         // Once inside the throat the shader supplies the remaining depth.
         // Avoid magnifying a masked video into a several-screen texture.
         surge = 1.002 + (port ? .9 : .77) * aim + 1.1 * ease(revealed / .39);
-        bank = (port ? 1.7 : 3.5) * aim - 10 * ease(revealed / .45);
+        // Leave the film axis-aligned for most of the approach. Start
+        // banking only as the glass starts to fill the view.
+        bank = (port ? 1.7 : 3.5) * ease((aim - .88) / .12) - 10 * ease(revealed / .45);
         orbitWeight = 1 - ease((aim - 0.08) / 0.9);
         depthTravel = ease(aim);
         depart = ease((aim + revealed * 4 - 0.68) / 0.86);
@@ -138,6 +147,13 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
         const entered = String(aim > .43);
         if (root.dataset.entered !== entered) root.dataset.entered = entered;
         root.toggleAttribute("data-inside", revealed > 0.24);
+        // Stop video decoding under the opaque optical wall and resume
+        // behind it on reversal. Keep the same time and camera pose.
+        const occluded = covered ? revealed >= .40 : revealed >= .44;
+        if (covered !== occluded) {
+          covered = occluded;
+          playback();
+        }
       }
       const t = quiet ? 0 : (video.currentTime % 12) / 12;
       const index = Math.floor(t * 120) % 120;
@@ -169,10 +185,14 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
         const eyeY = artHeight * v;
         camera.style.setProperty("--eye-x", (u * 100).toFixed(4) + "%");
         camera.style.setProperty("--eye-y", (v * 100).toFixed(4) + "%");
+        // Translate the highlight on its own layer. Animating left and top
+        // here used to invalidate layout for every decoded video frame.
+        glint.style.translate = `${eyeX.toFixed(3)}px ${eyeY.toFixed(3)}px`;
         const dolly = (push * .061 + near * .075) * weight;
         const dx = (viewX - eyeX) * aim - x * weight - .0054 * artWidth * pan;
         const dy = (viewY - eyeY) * aim - y * weight + .0055 * artHeight * pan;
-        camera.style.transform = `translate3d(${dx.toFixed(3)}px,${dy.toFixed(3)}px,0) rotate(${bank.toFixed(3)}deg) scale(${(surge * (1 + dolly)).toFixed(6)})`;
+        const zoom = surge * (1 + dolly);
+        camera.style.transform = `translate3d(${dx.toFixed(3)}px,${dy.toFixed(3)}px,0) rotate(${bank.toFixed(3)}deg) scale(${zoom.toFixed(6)})`;
         ball.style.setProperty("--spark", (near * weight).toFixed(4));
         // The typography rides the same periodic breath as the silk. Do not
         // move the CTA or reflow glyphs. All offsets are zero at the cut.
@@ -203,13 +223,14 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
         }
         lastTime = t;
       }
-      if ((!video.paused && visible && !document.hidden) || (!quiet && delta > 0.001)) queue();
+      if ((!video.paused && visible && !document.hidden) || (!quiet && delta > 0.001) ||
+        (position !== nativeY && position < landing)) queue();
     };
     const queue = () => {
       if (!request && active) request = requestAnimationFrame(draw);
     };
     const onScroll = () => {
-      if (!resized && !visible && window.scrollY > landing + 80) return;
+      if (!resized && (!visible || covered) && window.scrollY > landing + 80) return;
       dirty = true;
       queue();
     };
@@ -229,7 +250,7 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
     };
     const playback = () => {
       if (!active) return;
-      if (!visible || document.hidden || reduced.matches || blocked) {
+      if (!visible || covered || document.hidden || reduced.matches || blocked) {
         playRequest++;
         video.pause();
       } else if (video.paused && video.getAttribute("src")) {
@@ -250,12 +271,14 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
       if (!reduced.matches) {
         const src = "/optics/" + (portrait.matches ? "tall" : "wide") + ".mp4";
         if (video.getAttribute("src") !== src) {
+          root.removeAttribute("data-playing");
           video.src = src;
           video.muted = true;
           video.load();
           setFailed(false);
         }
       } else if (video.getAttribute("src")) {
+        root.removeAttribute("data-playing");
         video.pause();
         video.removeAttribute("src");
         video.load();
@@ -266,8 +289,14 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
       visible = entry.isIntersecting;
       playback();
     });
+    const playing = () => {
+      if (!active) return;
+      root.setAttribute("data-playing", "");
+      queue();
+    };
     const fail = () => {
       if (!active || !video.error) return;
+      root.removeAttribute("data-playing");
       setFailed(true);
       setBlocked(true);
     };
@@ -282,7 +311,7 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
     window.addEventListener("storylayout", measure);
     root.addEventListener("pointermove", move, { passive: true });
     root.addEventListener("pointerleave", leave);
-    video.addEventListener("playing", queue);
+    video.addEventListener("playing", playing);
     video.addEventListener("pause", queue);
     video.addEventListener("seeked", queue);
     video.addEventListener("error", fail);
@@ -302,7 +331,8 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
       window.removeEventListener("storylayout", measure);
       root.removeEventListener("pointermove", move);
       root.removeEventListener("pointerleave", leave);
-      video.removeEventListener("playing", queue);
+      video.removeEventListener("playing", playing);
+      root.removeAttribute("data-playing");
       video.removeEventListener("pause", queue);
       video.removeEventListener("seeked", queue);
       video.removeEventListener("error", fail);

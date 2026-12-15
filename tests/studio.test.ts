@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { createCamera } from "../src/components/scrollCamera.ts";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { caseStudies, caseFor } from "../src/content/case-studies.ts";
@@ -134,4 +135,45 @@ test("unlisted product and notes routes have no public content", () => {
     assert.match(route, /redirect\(.*creations/);
     assert.doesNotMatch(route, /appProjects|blogCopy|technicalNotesUrl/);
   }
+});
+
+test("one wheel step moves both film and iris through the same intermediate poses", () => {
+  for (const fps of [30, 60, 120]) {
+    const camera = createCamera();
+    camera.measure([1530, 3660, 5700, 7700], 900);
+    assert.equal(camera.sample(870, 0), 870);
+    camera.step(1);
+    let last = 870;
+    for (let frame = 1; frame <= fps / 2; frame++) {
+      const at = frame * 1000 / fps;
+      const next = camera.sample(1110, at);
+      assert.equal(camera.sample(1110, at), next);
+      assert.ok(next >= last && next <= 1110);
+      if (frame === 1) assert.ok(next > 870 && next < 1020);
+      last = next;
+    }
+    assert.equal(last, 1110);
+  }
+});
+
+test("reversal, normal scrolling and focus do not retain an old wheel target", () => {
+  const camera = createCamera();
+  camera.measure([1530, 3660, 5700], 900);
+  assert.equal(camera.sample(800, 100), 800);
+  assert.equal(camera.sample(856, 117), 856);
+  camera.step(120);
+  const entered = camera.sample(1080, 134);
+  assert.ok(entered > 856 && entered < 1080);
+  camera.step(145);
+  const reversed = camera.sample(840, 151);
+  assert.ok(reversed < entered && reversed > 840);
+  camera.reset();
+  assert.equal(camera.sample(820, 168), 820);
+  camera.step(172);
+  assert.equal(camera.sample(2020, 185), 2020);
+  assert.equal(camera.sample(2110, 202), 2110);
+  camera.measure([], 0);
+  camera.step(210);
+  assert.equal(camera.sample(250, 217), 250);
+  assert.equal(camera.sample(430, 234), 430);
 });

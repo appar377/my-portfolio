@@ -1385,6 +1385,16 @@ async function manualScroll(width, height) {
       return [scrollY, parseFloat(lens.style.getPropertyValue("--r")), lens.hidden];
     });
     const start = await read();
+    if (!touch) await page.evaluate(() => {
+      const lens = document.querySelector(".passage");
+      const trail = window.wheelTrace = [];
+      const watch = () => {
+        const r = +parseFloat(lens.style.getPropertyValue("--r")).toFixed(2);
+        if (trail.at(-1)?.[1] !== r) trail.push([scrollY, r]);
+      };
+      watch();
+      new MutationObserver(watch).observe(lens, { attributes: true, attributeFilter: ["style"] });
+    });
     const session = touch ? await page.context().newCDPSession(page) : null;
     const finger = async (type, y) => {
       await session.send("Input.dispatchTouchEvent", {
@@ -1404,6 +1414,14 @@ async function manualScroll(width, height) {
         (parseFloat(lens.style.getPropertyValue("--r")) - r) * sign > 10;
     }, [initial[0], initial[1], direction]);
     await wait(start, 1);
+    if (!touch) {
+      await page.waitForFunction(() => window.wheelTrace.length >= 4);
+      const motion = await page.evaluate(() => window.wheelTrace);
+      console.log("WHEEL_GLIDE", width, JSON.stringify(motion));
+      // A single wheel step must produce multiple in-between lens positions
+      // without a single write to the native scroll offset by the camera.
+      assert.ok(motion.length >= 4 && motion.slice(1).every((row, i) => row[1] >= motion[i][1]));
+    }
     const during = await read();
     if (touch) {
       for (const y of [408, 451, 508, 559, 604]) await finger("touchMove", y);
@@ -1584,6 +1602,8 @@ async function storyTurns(width, height, lang) {
       if (capture && lang === "ja") await view(page, frame + id + "-in", false, true, 920);
       await moveTo(y - height * 0.46);
       const middle = await readPose(i);
+      if (i === 0) assert.ok(await page.locator("video").evaluate(el => el.paused),
+        "Decoder running while film is covered");
       if (capture) await view(page, frame + id + "-half", false, true, 940);
       await moveTo(y - height * 0.24);
       const late = await readPose(i);
@@ -1624,6 +1644,9 @@ async function storyTurns(width, height, lang) {
     console.log("CHAPTERS", tag, JSON.stringify({ poses, marks }));
     assert.ok(continuous, "Loop jump " + JSON.stringify(poses));
     await moveTo(0);
+    await page.waitForFunction(() => !document.querySelector("video").paused);
+    assert.ok(await page.evaluate(() => !document.elementFromPoint(innerWidth*.65,innerHeight*.78)?.closest(".chapter") &&
+      !document.querySelector(".chapter-track[data-present]")), "A chapter covers the returned film");
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.waitForFunction(() => !document.querySelector(".story[data-depth]"));
     assert.equal(await page.locator(".chapter-lock").first().evaluate((e) =>
