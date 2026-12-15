@@ -53,7 +53,8 @@ void webp(string name,int w,int h,const unsigned char* data,int channels,float q
 struct Film {
     int w=0,h=0,sw=0,sh=0;
     bool mobile;
-    vector<RGB> original,plate,pixels;
+    vector<RGB> original,plate,pixels,reflection;
+    int refWidth=0;
     vector<Frame> frames;
     vector<Vertex> band;
     vector<Triangle> tessellation;
@@ -85,6 +86,16 @@ struct Film {
         original.resize(sw*sh);
         if(sw<w||sh<h||!png_image_finish_read(&im,nullptr,original.data(),0,nullptr))throw runtime_error("png");
         png_image_free(&im);
+        if(mobile){
+            // Recover the cropped right rim from the full-width angle of
+            // the same lighting plate, in normalized lens coordinates.
+            png_image ref{}; ref.version=PNG_IMAGE_VERSION;
+            if(!png_image_begin_read_from_file(&ref,"optics/proofs/night.png"))throw runtime_error("wide plate");
+            ref.format=PNG_FORMAT_RGB;refWidth=ref.width;
+            reflection.resize(ref.width*ref.height);
+            if(!png_image_finish_read(&ref,nullptr,reflection.data(),0,nullptr))throw runtime_error("reflection");
+            png_image_free(&ref);
+        }
         prepare();
         buildStage();
     }
@@ -192,7 +203,7 @@ struct Film {
         emptyStage=plate;
         mask.resize(w*h,0.f);
         x0=mobile?25:650; y0=mobile?376:0;
-        x1=mobile?w:1510; y1=mobile?902:785;
+        x1=w; y1=mobile?929:819;
         const float cx=mobile?338:1100, cy=mobile?699:445;
         const float rx=mobile?205:316, ry=mobile?208:340;
         const float shear=mobile?-40:-30;
@@ -200,16 +211,17 @@ struct Film {
             const int i=y*w+x;
             const float yy=(y-cy)/ry, xx=(x-cx-shear*yy)/rx;
             const float d=sqrtf(xx*xx+yy*yy);
-            const float alpha=smooth((1.068f-d)*19.f)*smooth((.913f-yy)/.24f)
-                *smooth((mobile?529.f+1.00f*w:1454.f)-x);
-            mask[i]=alpha;
+            float alpha=smooth((1.21f-d)*9.f);
             if(alpha<.001f)continue;
             V dark=mobile?V{2,22,45}:V{5,21,41};
-            V caustic=V{6,28,57}*(.32f*lobe((d-.86f)/.39f));
+            V caustic=V{5,23,49}*(.16f*lobe((d-.86f)/.49f));
             V fill=dark+caustic;
-            float front=mobile?smooth((x+1.01f*y-1185.f)/50.f):
-                smooth((x+.90f*y-1740.f)/92.f);
-            mask[i]*=(1-front);
+            // The foreground rail is a shallow diagonal arc. Keep it and
+            // the lower return in front, including their shallow depth of field.
+            float front=mobile?smooth((x+.94f*y-1156.f)/65.f):
+                smooth((x+.93f*y-1780.f)/94.f);
+            const float foot=smooth((yy-.575f)/.16f);
+            mask[i]=alpha*(1-front)*(1-foot);
             emptyStage[i]=rgb(mix(toV(plate[i]),fill,mask[i]));
         }
     }
@@ -219,6 +231,15 @@ struct Film {
         int x=int(s),y=int(t),i=y*w+x;
         return mix(mix(toV(plate[i]),toV(plate[i+1]),s-x),
                    mix(toV(plate[i+w]),toV(plate[i+w+1]),s-x),t-y);
+    }
+    V illumination(float s,float t) const {
+        if(!mobile||s<467)return samplePlate(s,t);
+        const float dy=(t-699)/208,dx=(s-338+40*dy)/205;
+        float px=1100+dx*316-30*dy, py=445+dy*340;
+        int x=int(px),y=int(py);
+        auto at=[&](int i, int j){return toV(reflection[j*refWidth+i]);};
+        V ext=mix(mix(at(x,y),at(x+1,y),px-x),mix(at(x,y+1),at(x+1,y+1),px-x),py-y);
+        return mix(samplePlate(s,t),ext,smooth((s-467)/36.f));
     }
     static V cubic(V a,V b,V c,V d,float t){
         V p=(c-a)*.5f, q=(d-b)*.5f;
@@ -272,11 +293,11 @@ struct Film {
                 pixels[index]=rgb(clear);
                 continue;
             }
-            float trail=smooth(((mobile?918.f:784.f)-y)/(mobile?85.f:123.f));
-            float fore=mobile?smooth((x+y-1185.f)/49.f):
-                smooth((x+.9f*y-1740.f)/92.f);
+            float trail=1-smooth(((y-(mobile?699.f:445.f))/(mobile?208.f:340.f)-.575f)/.16f);
+            float fore=mobile?smooth((x+.94f*y-1156.f)/65.f):
+                smooth((x+.93f*y-1780.f)/94.f);
             const float dx=hit.s-x-.5f,dy=hit.t-y-.5f;
-            V col=samplePlate(hit.s,hit.t);
+            V col=illumination(hit.s,hit.t);
             float edge=powf(1-hit.n.z,3.5f);
             V pos={x+.5f,y+.5f,hit.depth};
             V l=(frame.light-pos).unit();
