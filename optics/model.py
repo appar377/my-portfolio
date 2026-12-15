@@ -103,7 +103,7 @@ def film(name, width, height, outer, center, mobile=False):
         x,y,z,r,roll,lift,sway,twist = guide(u)
         # A gust runs down the length from the incoming train, around the
         # loop and into the foreground. The free selvages lag the centre.
-        p = phase+.165*sin(phase-.42)+.044*sin(phase*3+.8)
+        p = phase+.157*sin(phase-.42)+.042*sin(phase*3+.8)+.59
         a = u*.795-p*2.0
         b = u*1.36-p*3.0
         wind = .67*sin(a-1.9)+.25*sin(b+.82)+.11*sin(2.34*u-p*4.0)
@@ -112,24 +112,34 @@ def film(name, width, height, outer, center, mobile=False):
         # stop together at the loop join.
         arch = exp(-.038*(u-10.25)**2)
         turn = sin(phase*2+.43*sin(phase))
-        x += sway*bank - (43 if mobile else 102)*arch*turn
-        y += lift*wind + (21 if mobile else 41)*arch*sin(2*p+.58)
-        z += lift*(1.18*cos(a-.55)+.5*cos(b-.1)) + (69 if mobile else 125)*arch*cos(p*2+u*.41)
+        burst = 1-.22*arch
+        x += sway*bank*burst - (34 if mobile else 84)*arch*turn
+        y += lift*wind*burst + (21 if mobile else 41)*arch*sin(2*p+.58)
+        z += lift*(.74*cos(a-.55)+.27*cos(b-.1)) + (48 if mobile else 94)*arch*cos(p*2+u*.41)
         # Leave breathing room for the words and the navigation. The outer
         # silhouette is still free to fly past the sides and the lower edge.
         if mobile:
             if y<541: y=541+(y-541)/(1+(541-y)*.043)
         else:
             if y<147: y=147+(y-147)/(1+(147-y)*.026)
-            if 1.8 < u < 5.4 and y<746:
-                protect = exp(-.68*(u-3.4)**2)
-                y += protect*(746-y)*.9
-        roll += twist*(.80*sin(a+.16)+.38*sin(b+.76)+.21*sin(1.69*u-4*p+.23))
+            protect = exp(-.44*(u-3.4)**2)
+            y += protect*max(0,760-y)*.91
+        roll += twist*(.83*sin(a+.16)+.34*sin(b+.76)+.13*sin(1.69*u-4*p+.23))
+        roll = 1.4*roll/sqrt(1.65+.59*roll*roll)
         r *= 1+.10*sin(b+.34)+.085*cos(.5*u-p)
         return x,y,z,r,roll,twist,a,b,p
 
     def geometry(phase):
-        centers = [spine(i/30,phase) for i in range(N+1)]
+        guide_points = [spine(i/30,phase) for i in range(N+1)]
+        # Filter the centreline and tangent together to avoid a kink when
+        # the breeze pushes one part toward its clearance limit.
+        def smooth_points(vals, window):
+            result=[]
+            for i in range(len(vals)):
+                parts = vals[max(0,i-window):min(len(vals),i+window+1)]
+                result.append(tuple(sum(col)/len(col) for col in zip(*parts)))
+            return result
+        centers = smooth_points(smooth_points(smooth_points(guide_points,13),12),11)
         for i,(x,y,z,r,roll,tw,a,b,p) in enumerate(centers):
             u=i/30
             prev, following = centers[max(0,i-1)],centers[min(i+1,N)]
@@ -144,8 +154,9 @@ def film(name, width, height, outer, center, mobile=False):
             for j in range(1,M):
                 v=2*(j-.5)/(M-1)-1
                 edge = abs(v)**2
-                pitch = roll + .48*v*sin(a-.4) + .29*sin(b-4.2*v)
-                pitch += .16*sin(.93*u-2*p+8.9*v)+.073*sin(17.4*v+1.3*u-3*p)
+                pitch = roll + .52*v*sin(a-.4) + .33*sin(b-4.2*v)
+                pitch += .245*sin(.93*u-2*p+8.9*v)+.124*sin(17.4*v+1.3*u-3*p)
+                pitch += .048*sin(32.1*v-2.9*u+p*3.0)
                 pitch += tw*edge*.44*sin(2.33*u+2.8*v-4*p+1)
                 ox,oz=offsets[-1]
                 offsets.append((ox+2*r*cos(pitch)/(M-1),oz+2*r*sin(pitch)/(M-1)))
@@ -154,18 +165,17 @@ def film(name, width, height, outer, center, mobile=False):
                 v=2*j/(M-1)-1
                 ox,oz=ox-cx,oz-cz
                 # A second, smaller wave runs along the loose edges.
-                curl=r*(v*v)*(.19*sin(1.95*u-4*p-1.38*v)+.071*cos(3.05*u-5*p+2.8*v))
+                curl=r*(v*v)*(.14*sin(1.95*u-4*p-1.38*v)+.062*cos(3.05*u-5*p+2.8*v))
                 oz += .75*curl
                 xx,yy=x+ax*ox+bx*oz, y+ay*ox+by*oz+curl
-                if mobile and yy<505 and xx<283:
-                    yy += (505-yy)*min(1,(283-xx)/72)
-                if not mobile:
-                    if yy<104:
-                        yy=104+(yy-104)/(1+.05*(104-yy))
-                    if 10.6 < u < 13.7 and xx<790:
-                        xx=790+(xx-790)/(1+.017*(790-xx))
-                    if 1.5 < u < 5 and yy<679:
-                        yy += (679-yy)*max(0,min(1,(534-xx)/132))
+                def plus(val):
+                    return .5*(val+sqrt(val*val+22*22))
+                if mobile:
+                    yy += plus(504-yy)*(.5+.5*(266-xx)/sqrt((266-xx)**2+36**2))
+                else:
+                    yy += plus(96-yy)
+                    xx += plus(764-xx)*exp(-((u-12.3)/2.32)**4)
+                    yy += plus(658-yy)*(.5+.5*(475-xx)/sqrt((475-xx)**2+67**2))*exp(-((u-3.2)/2.82)**4)
                 yield world(xx,yy,z+bz*oz)
     base = list(geometry(0.))
     faces = []
