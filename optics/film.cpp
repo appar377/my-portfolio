@@ -276,7 +276,7 @@ struct Film {
                        lobe((pos.y-orb.center.y)/(230.f*(mobile?.61f:1.f)));
         float veil=smooth((t+.001f)/.095f)*smooth((1.001f-t)/.098f);
         float falloff=(.15f+.85f*veil);
-        float line=wrap(t*39.82f+.31f*sinf(s*1.32f+2*phase)+.66f*cosf(t*13),.036f+.031f*width);
+        float line=wrap(t*39.82f+.31f*sinf(s*1.32f+2*phase)+.66f*cosf(t*13),.036f+.031f*width)*smooth((6.4f-width)/3.4f);
         float shot=wrap(.72f*s-2*phase+.67f*sinf(s-2*phase)+t*3.16f+.26f,.188f);
         float crimp=wrap(.92f*s-2*phase-.49f*cosf(s-2*phase)+t*3.16f+1.72f,.31f);
         float flute=wrap(.26f*thread+.71f*s-2*phase+.6f*sinf(4*t+.91f*s),.12f);
@@ -331,13 +331,26 @@ struct Film {
             float dof=hit.depth<-9999?.26f:smooth((hit.s-14.7f)/2.4f)*(.56f+.42f*smooth((hit.depth-(mobile?158:260))/(mobile?94.f:174.f)));
             float fade=hit.depth<-9999?0:smooth((-hit.depth-122)/168.f);
             float blend=.048f+.77f*dof+.11f*fade;
+            V hard=surface[i];
             if(x>0&&x+1<w&&y>0&&y+1<h){
-                for(int d:{-1,1,-w,w})if(abs(near[i+d].depth-hit.depth)>68.f)blend=max(blend,.29f);
+                bool silhouette=false;
+                V span{};
+                for(int d:{-1,1,-w,w}){
+                    span=span+surface[i+d];
+                    silhouette=silhouette||abs(near[i+d].depth-hit.depth)>56.f;
+                }
+                if(silhouette){
+                    hard=hard*.46f+span*.135f;
+                    blend=max(blend,.23f);
+                }
             }
-            V a=mix(surface[i],soft[i],sat(blend));
-            // Compress the scattered highlights over a dark base before diffusion.
+            V a=mix(hard,soft[i],sat(blend));
+            // A soft shoulder keeps the silver weave visible at crossings.
             V glow=soft[i]*(.135f*sat((soft[i].z-70)/130.f));
             a=a+glow;
+            auto shoulder=[](float v){
+                return v<211.f ? v : 211.f + 46.f*(1-expf(-(v-211.f)/46.f));};
+            a={shoulder(a.x),shoulder(a.y),shoulder(a.z)};
             const float k=y/float(h);
             if(k>.78f && hit.depth<-9999){
                 int ry=clamp(int(h*(1.68f-k*.96f)+6*sinf(phase+x*.003f)),0,h-1);
@@ -407,7 +420,7 @@ struct Film {
         if(error>size_t(w*h/50))throw runtime_error("film loop");
         for(int tick=0;tick<360;tick+=test?30:1){
             illuminate(tick);
-            if(test || tick%45==0 || tick==27 || tick==157 || tick==345){
+            if(test || tick==48 || tick==143 || tick==221 || tick==312){
                 webp("render/"+name+"-"+to_string(tick)+".webp",w,h,(unsigned char*)pixels.data(),3,91);
             }
             if(!test && fwrite(pixels.data(),3,w*h,stdout)!=size_t(w*h))throw runtime_error("encoder");
