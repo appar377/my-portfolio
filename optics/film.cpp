@@ -35,6 +35,8 @@ V glare(V original,V extra){
     return {original.x+(255-original.x)*sat(extra.x),original.y+(255-original.y)*sat(extra.y),original.z+(255-original.z)*sat(extra.z)};
 }
 struct Vertex {V p,n; float u,v;};
+struct Pose {V p,n;};
+struct Patch {float depth=-1e5f; V n; float s=0,t=0;};
 struct Triangle {int a,b,c;};
 struct Frame {V center,rot,light;};
 struct Surface {float depth=-1.e5f; V n; float u=0,v=0; int id=-1;};
@@ -53,6 +55,13 @@ struct Film {
     bool mobile;
     vector<RGB> original,plate,pixels;
     vector<Frame> frames;
+    vector<Vertex> band;
+    vector<Triangle> tessellation;
+    vector<vector<Pose>> wave;
+    vector<Patch> lens;
+    vector<RGB> emptyStage;
+    vector<float> mask;
+    int x0=0,y0=0,x1=0,y1=0;
     vector<Surface> depth;
     vector<Fragment> fragments;
     string name;
@@ -66,6 +75,7 @@ struct Film {
             int counts[2];readBlock(f,counts,2);
             vector<Vertex> vertices(counts[0]);vector<Triangle> faces(counts[1]);
             readBlock(f,vertices.data(),vertices.size());readBlock(f,faces.data(),faces.size());
+            if(!part){band=vertices;tessellation=faces;}
             for(auto [a,b,c]:faces)raster(vertices[a],vertices[b],vertices[c],part);
         }
         frames.resize(header[3]); readBlock(f,frames.data(),frames.size());
@@ -76,6 +86,7 @@ struct Film {
         if(sw<w||sh<h||!png_image_finish_read(&im,nullptr,original.data(),0,nullptr))throw runtime_error("png");
         png_image_free(&im);
         prepare();
+        buildStage();
     }
     // Barycentric interpolation in camera coordinates. Preserve the angle at
     // the seam by choosing the short way around the cylinder.
@@ -162,6 +173,135 @@ struct Film {
         depth.shrink_to_fit();
         cerr<<"FILM "<<name<<" lit samples "<<fragments.size()<<" of "<<w*h<<"\n";
     }
+    // A fresh depth pass is rendered from the animated Blender vertices for
+    // every output frame. The original projection acts as the light map.
+    void buildStage(){
+        ifstream in("render/"+name+".wave",ios::binary);
+        int sz[2];readBlock(in,sz,2);
+        if(sz[0]!=36 || sz[1]!=int(band.size()))throw runtime_error("wave size");
+        wave.resize(sz[0],vector<Pose>(sz[1]));
+        for(auto& v:wave)readBlock(in,v.data(),v.size());
+        float dx=0,dy=0,dz=0;
+        for(auto& shot:wave)for(int i=0;i<sz[1];++i){
+            V diff=shot[i].p-band[i].p;
+            dx=max(dx,abs(diff.x));dy=max(dy,abs(diff.y));dz=max(dz,abs(diff.z));
+        }
+        cerr<<"WAVE "<<name<<" max xyz "<<dx<<" "<<dy<<" "<<dz<<"\n";
+        if(dx<30||dy<20||dz<50)throw runtime_error("no animated mesh");
+        lens.resize(w*h);
+        emptyStage=plate;
+        mask.resize(w*h,0.f);
+        x0=mobile?25:650; y0=mobile?376:0;
+        x1=mobile?w:1510; y1=mobile?902:785;
+        const float cx=mobile?338:1100, cy=mobile?699:445;
+        const float rx=mobile?205:316, ry=mobile?208:340;
+        const float shear=mobile?-40:-30;
+        for(int y=y0;y<y1;y++)for(int x=x0;x<x1;x++){
+            const int i=y*w+x;
+            const float yy=(y-cy)/ry, xx=(x-cx-shear*yy)/rx;
+            const float d=sqrtf(xx*xx+yy*yy);
+            const float alpha=smooth((1.068f-d)*19.f)*smooth((.913f-yy)/.24f)
+                *smooth((mobile?529.f+1.00f*w:1454.f)-x);
+            mask[i]=alpha;
+            if(alpha<.001f)continue;
+            V dark=mobile?V{2,22,45}:V{5,21,41};
+            V caustic=V{6,28,57}*(.32f*lobe((d-.86f)/.39f));
+            V fill=dark+caustic;
+            float front=mobile?smooth((x+1.01f*y-1185.f)/50.f):
+                smooth((x+.90f*y-1740.f)/92.f);
+            mask[i]*=(1-front);
+            emptyStage[i]=rgb(mix(toV(plate[i]),fill,mask[i]));
+        }
+    }
+    V samplePlate(float s,float t)const{
+        s=clamp(s-.5f,0.f,float(w)-1.01f);
+        t=clamp(t-.5f,0.f,float(h)-1.01f);
+        int x=int(s),y=int(t),i=y*w+x;
+        return mix(mix(toV(plate[i]),toV(plate[i+1]),s-x),
+                   mix(toV(plate[i+w]),toV(plate[i+w+1]),s-x),t-y);
+    }
+    static V cubic(V a,V b,V c,V d,float t){
+        V p=(c-a)*.5f, q=(d-b)*.5f;
+        return b + (p+((c-b)*3.f-p*2.f-q+((b-c)*2.f+p+q)*t)*t)*t;
+    }
+    void renderBand(int tick){
+        int key=(tick/10)%36;
+        float weight=(tick%10)/10.f;
+        auto& a=wave[(key+35)%36]; auto& b=wave[key];
+        auto& c=wave[(key+1)%36]; auto& d=wave[(key+2)%36];
+        vector<Pose> vertices(b.size());
+        for(size_t i=0;i<b.size();++i){
+            vertices[i]={cubic(a[i].p,b[i].p,c[i].p,d[i].p,weight),
+                         cubic(a[i].n,b[i].n,c[i].n,d[i].n,weight).unit()};
+        }
+        for(int y=y0;y<y1;y++)fill(lens.begin()+y*w+x0,lens.begin()+y*w+x1,Patch{});
+        for(auto [ia,ib,ic]:tessellation){
+            const auto& a=vertices[ia]; const auto& b=vertices[ib];const auto& c=vertices[ic];
+            V u=b.p-a.p,v=c.p-a.p;
+            float det=u.x*v.y-u.y*v.x;
+            if(fabsf(det)<1e-6f)continue;
+            int left=max(x0,int(min({a.p.x,b.p.x,c.p.x})));
+            int right=min(x1-1,int(max({a.p.x,b.p.x,c.p.x})));
+            int top=max(y0,int(min({a.p.y,b.p.y,c.p.y})));
+            int bottom=min(y1-1,int(max({a.p.y,b.p.y,c.p.y})));
+            for(int y=top;y<=bottom;y++)for(int x=left;x<=right;x++){
+                float px=x+.5f-a.p.x,py=y+.5f-a.p.y;
+                float f=(px*v.y-py*v.x)/det,g=(u.x*py-u.y*px)/det,e=1-f-g;
+                if(e<-.00001f||f<-.00001f||g<-.00001f)continue;
+                float z=e*a.p.z+f*b.p.z+g*c.p.z;
+                auto& frag=lens[y*w+x];
+                if(z<frag.depth)continue;
+                V tex=band[ia].p*e+band[ib].p*f+band[ic].p*g;
+                V n=(a.n*e+b.n*f+c.n*g).unit();
+                if(n.z<0)n=n*(-1);
+                n.y*=-1;
+                frag={z,n,tex.x,tex.y};
+            }
+        }
+        const float time=tau*tick/360.f;
+        const float power=fabsf(sinf(time))+.42f*fabsf(sinf(2*time));
+        const Frame& frame=frames[tick];
+        #pragma omp parallel for schedule(static)
+        for(int y=y0;y<y1;y++) for(int x=x0;x<x1;x++){
+            int index=y*w+x;
+            const Patch& hit=lens[index];
+            V prev=toV(pixels[index]);
+            V base=toV(plate[index]);
+            V clear=toV(emptyStage[index])+(prev-base)*(1-mask[index]);
+            if(hit.depth<-999.f){
+                pixels[index]=rgb(clear);
+                continue;
+            }
+            float trail=smooth(((mobile?918.f:784.f)-y)/(mobile?85.f:123.f));
+            float fore=mobile?smooth((x+y-1185.f)/49.f):
+                smooth((x+.9f*y-1740.f)/92.f);
+            const float dx=hit.s-x-.5f,dy=hit.t-y-.5f;
+            V col=samplePlate(hit.s,hit.t);
+            float edge=powf(1-hit.n.z,3.5f);
+            V pos={x+.5f,y+.5f,hit.depth};
+            V l=(frame.light-pos).unit();
+            V view=V{0,0,1};
+            V halfDir=(l+view).unit();
+            V refl=hit.n*(2*hit.n.z)-view;
+            float soft=lobe(42*(1-sat(hit.n.dot(halfDir))));
+            float strip=lobe(19*(refl.x-.5f*sinf(time*2+1.1f)));
+            float glint=lobe(68*(refl.y-.6f*cosf(2*time)));
+            float front=sat(.5f+.5f*(frame.center-pos).unit().dot(hit.n));
+            float spark=lobe(.012f*(frame.center.x-pos.x))*front;
+            float alpha=trail*(1-fore);
+            // Anti-alias each silhouette against the dark cavity.
+            if(x>x0 && x+1<x1 && y>y0 && y+1<y1){
+                int count=(lens[index-1].depth< -999)+(lens[index+1].depth< -999)
+                    +(lens[index-w].depth< -999)+(lens[index+w].depth< -999);
+                alpha*=1-.18f*count;
+            }
+            float shimmer=sat(power*.48f+.01f*sqrtf(dx*dx+dy*dy));
+            float spec=shimmer*(.21f*soft+.17f*strip+.13f*glint+.11f*edge);
+            V env=V{.68f,.85f,1.f}*spec+V{.02f,.24f,.73f}*(shimmer*.29f*spark);
+            col=glare(col*(1-.11f*shimmer*(1-glint)),env);
+            pixels[index]=rgb(mix(clear,col,alpha));
+        }
+    }
     void illuminate(int tick) {
         const Frame frame=frames[tick];
         float time=tau*tick/360;
@@ -200,6 +340,7 @@ struct Film {
             base=base*(1-.075f*weight*(1-key)*(1-floor));
             pixels[g.offset]=rgb(glare(base,fill*(gleam*weight)));
         }
+        renderBand(tick);
     }
     // Ray-sphere intersection for the independent foreground pass. Bake
     // a loop atlas so the ball can cross the portal during a scroll.
@@ -261,9 +402,10 @@ struct Film {
         if(error>size_t(w*h/50))throw runtime_error("film loop");
         for(int tick=0;tick<360;tick+=test?90:1){
             illuminate(tick);
-            if(test){
+            if(test || tick==41 || tick==110 || tick==230 || tick==298){
                 webp("render/"+name+"-"+to_string(tick)+".webp",w,h,(unsigned char*)pixels.data(),3,91);
-            }else if(fwrite(pixels.data(),3,w*h,stdout)!=size_t(w*h))throw runtime_error("encoder");
+            }
+            if(!test && fwrite(pixels.data(),3,w*h,stdout)!=size_t(w*h))throw runtime_error("encoder");
         }
     }
 };

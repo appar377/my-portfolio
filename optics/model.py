@@ -87,6 +87,90 @@ def film(name, width, height, outer, inner, center, mobile=False):
 
     band = solid(name+" / fluted lens",lens,320,160,True)
     rail = solid(name+" / return",sweep,152,96,False)
+
+    # Shape keys make the glass loop a flexible three-dimensional ribbon.
+    # Anchor its foot in the lower rail. The travelling, out-of-phase waves
+    # move the two rims independently, changing both thickness and normals.
+    base_key = band.shape_key_add(name="Optical reference", from_mix=False)
+    flutter_frames = 36
+    def ribbon(phase):
+        yaw = 0.49*sin(phase*2+0.38*sin(phase))
+        pitch = 0.22*sin(phase*3-0.35*sin(phase))
+        roll = 0.15*sin(phase*2) + 0.085*sin(phase)
+        scale = 0.91 if mobile else 1
+        for i in range(320):
+            t = tau*i/320
+            # Free crest, damp the glass by the base. Avoid a screen-space
+            # deformation by rebuilding each cross-section in the local frame.
+            anchor = min(1.0,max(0.0,(0.94-sin(t))*1.09))
+            anchor = anchor*anchor*(3-2*anchor)
+            w = anchor * scale
+            crest = (0.09*sin(2*t-3*phase)+0.045*sin(3*t+2*phase))*sin(phase)
+            radial = outer[2]*crest*w
+            tw = (0.11*sin(2*t+phase*3)*sin(phase)+0.06*sin(2*phase))*w
+            for j in range(160):
+                idx = i*160+j
+                a,b,c = pixel(base_key.data[idx].co)
+                x,y = a-outer[0], b-outer[1]
+                half = 0.5*(1-cos(tau*j/160))
+                shoulder = (half-0.5)*(outer[2]-inner[2])
+                x += radial*cos(t)
+                y += radial*sin(t)
+                c += w*outer[2]*(0.11*sin(3*t-phase*4)*sin(phase)+0.055*sin(3*phase))
+                c += shoulder*tw*2
+                # Yaw about the shallow axis of the existing elliptical lens.
+                # Limit the X compression, so the opening stays clear.
+                rot = yaw*w
+                x,c = x*cos(rot)-c*sin(rot), x*sin(rot)+c*cos(rot)
+                rot = pitch*w
+                y,c = y*cos(rot)-c*sin(rot), y*sin(rot)+c*cos(rot)
+                rot = roll*w
+                x,y = x*cos(rot)-y*sin(rot), y*cos(rot)+x*sin(rot)
+                x += outer[2]*w*(0.096*sin(phase*2)+0.071*sin(phase))
+                y += outer[3]*w*(0.088*sin(phase*3)+0.082*sin(phase*2))
+                # An asymmetric soft constraint leaves space for the title.
+                inc = x-(a-outer[0])
+                if inc<0 and not mobile:
+                    x = (a-outer[0])+inc/(1-0.012*inc)
+                if mobile:
+                    x = a-outer[0]+inc*0.75
+                    rise = y-(b-outer[1])
+                    if rise<0:
+                        y = b-outer[1]+rise/(1-0.018*rise)
+                yield world(outer[0]+x,outer[1]+y,c)
+
+    # Sample evaluated Blender normals, not a morph of the finished image.
+    # The C++ renderer samples this cyclic spline at every exposure.
+    band.data.update()
+    shape_keys = []
+    with (out/(name+".wave")).open("wb") as stream:
+        stream.write(struct.pack("<2i",flutter_frames,len(band.data.vertices)))
+        for s in range(flutter_frames):
+            if s:
+                key = band.shape_key_add(name="Wave %02d" % s, from_mix=False)
+                for i,co in enumerate(ribbon(tau*s/flutter_frames)):
+                    key.data[i].co = co
+                shape_keys.append(key)
+                key.value = 1
+            bpy.context.view_layer.update()
+            obj = band.evaluated_get(bpy.context.evaluated_depsgraph_get())
+            mesh = obj.to_mesh()
+            for v in mesh.vertices:
+                stream.write(struct.pack("<6f", *pixel(v.co), *v.normal))
+            obj.to_mesh_clear()
+            if s:
+                key.value = 0
+        for s,key in enumerate(shape_keys,1):
+            for d in (-1,0,1):
+                key.value = 1 if d==0 else 0
+                key.keyframe_insert(data_path="value",frame=1+(s+d)*10)
+            key.value = 0
+    for curve in band.data.shape_keys.animation_data.action.fcurves:
+        for pt in curve.keyframe_points:
+            pt.interpolation = 'LINEAR'
+    scene.frame_set(1)
+    print("WAVE", name, flutter_frames, len(base_key.data), "cyclic sample range 1..361")
+
     sx, sy, radius = center
     bpy.ops.mesh.primitive_uv_sphere_add(segments=88,ring_count=48,radius=radius/100,
                                         location=world(sx,sy,32))
