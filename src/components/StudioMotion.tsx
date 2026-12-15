@@ -3,6 +3,7 @@
 import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
 import { cameraFor } from "./scrollCamera";
+import { wantsLessMotion } from "./MotionSetting";
 import { createPassage, type Passage } from "./OpticalPassage";
 
 const clamp = (n: number) => Math.min(1, Math.max(0, n));
@@ -86,8 +87,26 @@ function mountChapters(root: HTMLElement, surface: HTMLElement, layout: () => vo
     update = true;
     layout();
   }
+  // Give the browser a chance to link the glass shader in the background
+  // before the first scroll. Never allocate it in the static layout.
+  let cancelWarmup: (() => void) | undefined;
+  function warmup() {
+    cancelWarmup?.();
+    if (!active) return;
+    const prepare = () => {
+      if (active && !document.hidden) passage.prepare();
+    };
+    if (typeof window.requestIdleCallback === "function") {
+      const idle = window.requestIdleCallback(prepare);
+      cancelWarmup = () => window.cancelIdleCallback(idle);
+    } else {
+      const timer = window.setTimeout(prepare, 320);
+      cancelWarmup = () => window.clearTimeout(timer);
+    }
+  }
   function mode() {
-    active = query.matches;
+    active = query.matches && !wantsLessMotion();
+    warmup();
     root.toggleAttribute("data-depth", active);
     if (!active) {
       passage.suspend();
@@ -176,7 +195,7 @@ function mountChapters(root: HTMLElement, surface: HTMLElement, layout: () => vo
       face.toggleAttribute("data-travelling", caption < 0.2);
       if (arriving) {
         const { x, y, ratio, radius, progress: t } = arriving;
-        // The two sticky frames perform the translation on the compositor.
+        // Keep the iris a little wider than the wall's inner edge.
         lock.style.clipPath = `ellipse(${px(radius*ratio*1.015)} ${px(radius*1.015)} at ${px(x)} ${px(y)})`;
         face.style.transformOrigin = `${px(width/2)} ${px(height/2)}`;
         const growth = 0.38 + 0.62 * ease((t - 0.21) / 0.46);
@@ -187,17 +206,19 @@ function mountChapters(root: HTMLElement, surface: HTMLElement, layout: () => vo
         const drift = 1 - ease((t - 0.55) / 0.14);
         face.style.transform = move((x - width / 2) * drift + aim(width / 2 - u),
           (y - height / 2) * drift + aim(height / 2 - v), growth,
-          (i % 2 ? -1 : 1) * 6 * (1 - ease(t / 0.64)));
+          (i % 2 ? -1 : 1) * 5 * (1 - ease(t / 0.48)));
       } else {
         lock.style.removeProperty("clip-path");
         if (exiting) {
           const { x, y, progress: t } = exiting;
           const [u, v] = waypoints[i+1];
           face.style.transformOrigin = `${px(u)} ${px(v + Math.max(0, heights[i] - distance))}`;
-          // Stop enlarging the previous image once it is fully covered.
-          const flightTime = Math.min(.47, t);
-          face.style.transform = move(x-u, y-v, 1 + 1.67 * ease(flightTime / .5) ** 1.65,
-            (i % 2 ? -1 : 1) * 6 * ease(flightTime / 0.57));
+          // Translate into the reflection, keeping the sheet axis-aligned.
+          // The glass shader supplies the roll. Only enlarge the area that
+          // is visible before the bore covers the outer corners.
+          const flightTime = Math.min(.41, t);
+          const zoom = 1 + 1.16 * ease(flightTime / .43) ** 1.55;
+          face.style.transform = move(x-u, y-v, zoom, 0);
         } else {
           face.style.transformOrigin = "";
           face.style.transform = "";
@@ -247,6 +268,7 @@ function mountChapters(root: HTMLElement, surface: HTMLElement, layout: () => vo
   observer.observe(root);
   window.addEventListener("resize", measure);
   query.addEventListener("change", mode);
+  window.addEventListener("motionchange", mode);
   root.addEventListener("focusin", reveal);
   mode();
   // The initial native jump can precede hydration and the final chapter heights.
@@ -269,10 +291,12 @@ function mountChapters(root: HTMLElement, surface: HTMLElement, layout: () => vo
     paint,
     release() {
       cancelled = true;
+      cancelWarmup?.();
       window.removeEventListener("wheel", cancelJump);
       window.removeEventListener("touchstart", cancelJump);
       cancelAnimationFrame(focusFrame);
       query.removeEventListener("change", mode);
+      window.removeEventListener("motionchange", mode);
       root.removeEventListener("focusin", reveal);
       root.removeAttribute("data-depth");
       window.removeEventListener("resize", measure);
@@ -289,7 +313,7 @@ type LinkIntent = { path: string; x: number; y: number; at: number };
 // carry the lens from the selected object onto the newly rendered page.
 // Loading, Back/Forward, anchors and keyboard navigation stay immediate.
 function enterPage(intent: LinkIntent | null, surface: HTMLElement) {
-  if (!intent || location.pathname !== intent.path || location.hash ||
+  if (!intent || wantsLessMotion() || location.pathname !== intent.path || location.hash ||
     performance.now() - intent.at > 2800 || matchMedia("(prefers-reduced-motion: reduce)").matches)
     return;
   const article = document.querySelector<HTMLElement>("main > .inner-page");
@@ -300,7 +324,7 @@ function enterPage(intent: LinkIntent | null, surface: HTMLElement) {
   const index = intent.path.endsWith("/contact") ? 3 :
     intent.path.endsWith("/about") ? 2 : intent.path.endsWith("/services") ? 1 : 0;
   const initial = [intent.x, intent.y];
-  const events = ["keydown", "pointerdown", "wheel", "touchstart", "resize"];
+  const events = ["keydown", "pointerdown", "wheel", "touchstart", "resize", "motionchange"];
   let frame = 0;
   let done = false;
   function finish() {
@@ -342,6 +366,7 @@ export default function StudioMotion() {
     const dot = cursor.current;
     if (!dot) return;
     const less = matchMedia("(prefers-reduced-motion: reduce)");
+    const still = () => less.matches || wantsLessMotion();
     const fine = matchMedia("(hover: hover) and (pointer: fine)");
     const layers = Array.from(document.querySelectorAll<HTMLElement>("[data-float]")).filter(
       (layer) => !layer.closest(".story"),
@@ -387,7 +412,7 @@ export default function StudioMotion() {
         layers.forEach((el, i) => {
           const pos = positions[i];
           const distance = Math.min(1, Math.max(-1, (pos.top + pos.height / 2 - h / 2) / h));
-          const offset = less.matches ? 0 : distance * Number(el.dataset.float);
+          const offset = still() ? 0 : distance * Number(el.dataset.float);
           el.style.setProperty("--float", offset.toFixed(2) + "px");
         });
         if (header) {
@@ -396,8 +421,8 @@ export default function StudioMotion() {
             !!prologue && boundary < narrow,
           );
           // A tiny bounce or a wheel notch must not flip the bar twice.
-          if (Math.abs(top - last) > 13 || top < 48 || less.matches) {
-            if (top < 48 || top < last || less.matches) header.classList.remove("tucked");
+          if (Math.abs(top - last) > 13 || top < 48 || still()) {
+            if (top < 48 || top < last || still()) header.classList.remove("tucked");
             else if (top > 120) header.classList.add("tucked");
             last = top;
           }
@@ -422,7 +447,7 @@ export default function StudioMotion() {
       dot?.classList.remove("follow", "over");
     }
     function pointer(event: PointerEvent) {
-      if (event.pointerType !== "mouse" || !fine.matches || less.matches) return hide();
+      if (event.pointerType !== "mouse" || !fine.matches || still()) return hide();
       targetX = event.clientX + 15;
       targetY = event.clientY + 16;
       if (!hovering) {
@@ -446,7 +471,15 @@ export default function StudioMotion() {
     document.addEventListener("pointerleave", hide);
     window.addEventListener("blur", hide);
     window.addEventListener("keydown", hide);
-    less.addEventListener("change", layout);
+    const refresh = () => {
+      if (still()) {
+        hide();
+        dismiss?.();
+      }
+      layout();
+    };
+    less.addEventListener("change", refresh);
+    window.addEventListener("motionchange", refresh);
     return () => {
       cancelAnimationFrame(raf);
       observer.disconnect();
@@ -459,7 +492,8 @@ export default function StudioMotion() {
       document.removeEventListener("pointerleave", hide);
       window.removeEventListener("blur", hide);
       window.removeEventListener("keydown", hide);
-      less.removeEventListener("change", layout);
+      less.removeEventListener("change", refresh);
+      window.removeEventListener("motionchange", refresh);
       header?.classList.remove("light-header", "tucked", "scrolled");
       hide();
     };

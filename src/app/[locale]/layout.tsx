@@ -5,6 +5,7 @@ import Header from "@/components/Header";
 import BrandMark from "@/components/BrandMark";
 import SettingLang from "@/components/SettingLang";
 import StudioMotion from "@/components/StudioMotion";
+import MotionSetting from "@/components/MotionSetting";
 import { routing } from "@/i18n/routing";
 import { setPageLocale } from "@/i18n/page-locale";
 import { navigationItems } from "@/content/navigation";
@@ -39,7 +40,7 @@ export default async function LocaleLayout({ children, params }: Props) {
           <style>{`
             html { scroll-behavior: auto; }
             .site-header { position: absolute; }
-            .menu-toggle, .filters, .template-actions button { display: none; }
+            .motion-setting, .menu-toggle, .filters, .template-actions button { display: none; }
             .prologue { height: var(--stage); }
             .film { position: relative; }
             .film::after { opacity: 1; background: linear-gradient(transparent 88%, #092144); }
@@ -75,6 +76,7 @@ export default async function LocaleLayout({ children, params }: Props) {
             <SettingLang locale={locale} />
             <div className="footer-meta">
               <small>© Abocado</small>
+              <MotionSetting locale={locale} />
               <a
                 href="https://github.com/appar377/my-portfolio"
                 target="_blank"

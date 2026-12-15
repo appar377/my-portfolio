@@ -309,6 +309,14 @@ async function exercise(browser, lang, width, height) {
       !document.querySelector(".contact-page").style.transform &&
       getComputedStyle(document.querySelector(".site-header"), "::before").opacity === "0");
     await capture(page, contact);
+    const setting = page.locator("footer .motion-setting");
+    assert.equal(await setting.getAttribute("aria-pressed"), "false");
+    assert.equal(await setting.innerText().then(t => t.trim()), next === "/ja" ? "動きを減らす" : "Reduce motion");
+    await setting.click();
+    await page.waitForSelector('html[data-static] footer .motion-setting[aria-pressed="true"]');
+    await setting.click();
+    await page.waitForSelector('html:not([data-static]) footer .motion-setting[aria-pressed="false"]');
+    console.log("LIVE_SETTING", name, "motion preference on and off");
     results.actions.push(name);
   } finally {
     await page.close();

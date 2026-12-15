@@ -206,6 +206,22 @@ async function test(width, height, lang) {
     await visible();
     await page.waitForLoadState("load");
     log.checks.push("Back / locale #contact");
+    const switchMotion = ".motion-setting";
+    await page.locator(switchMotion).evaluate((el) =>
+      el.scrollIntoView({ block: "center", behavior: "instant" }));
+    await tap(switchMotion);
+    await page.waitForFunction(() => !document.querySelector(".story[data-depth]") &&
+      !document.querySelector("video").getAttribute("src") &&
+      document.querySelector(".motion-setting").getAttribute("aria-pressed") === "true");
+    assert.ok(await page.locator(switchMotion).evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return r.y > 0 && r.bottom <= innerHeight;
+    }));
+    await tap(switchMotion);
+    await page.waitForFunction(() => document.querySelector(".story[data-depth]") &&
+      document.querySelector("video").getAttribute("src") &&
+      document.querySelector(".motion-setting").getAttribute("aria-pressed") === "false");
+    log.checks.push("motion choice");
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.waitForFunction(() => !document.querySelector(".story[data-depth]") &&
       !document.querySelector("video")?.getAttribute("src"));

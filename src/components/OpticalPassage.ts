@@ -103,6 +103,9 @@ function opticalProgram(canvas: HTMLCanvasElement) {
     preserveDrawingBuffer: true, premultipliedAlpha: false, powerPreference: "low-power",
   });
   if (!gl) return null;
+  // An early LINK_STATUS query can force the browser to wait for the
+  // shader compiler. Start linking now and validate on the first draw.
+  gl.getExtension("KHR_parallel_shader_compile");
   const program = gl.createProgram();
   if (!program) return null;
   for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]] as const) {
@@ -117,17 +120,25 @@ function opticalProgram(canvas: HTMLCanvasElement) {
     gl.deleteShader(shader);
   }
   gl.linkProgram(program);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-    gl.deleteProgram(program);
-    return null;
-  }
-  gl.useProgram(program);
-  const frame = gl.getUniformLocation(program, "frame");
-  const lens = gl.getUniformLocation(program, "lens");
-  const travel = gl.getUniformLocation(program, "travel");
+  gl.flush();
+  let locations: {
+    frame: WebGLUniformLocation | null;
+    lens: WebGLUniformLocation | null;
+    travel: WebGLUniformLocation | null;
+  } | undefined;
   let backingWidth = 0, backingHeight = 0;
   return {
     draw(p: Passage, w: number, h: number) {
+      if (!locations) {
+        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return false;
+        gl.useProgram(program);
+        locations = {
+          frame: gl.getUniformLocation(program, "frame"),
+          lens: gl.getUniformLocation(program, "lens"),
+          travel: gl.getUniformLocation(program, "travel"),
+        };
+      }
+      const { frame, lens, travel } = locations;
       // Bound the shading cost independently of devicePixelRatio, including
       // high-density phones. There is no animation loop while scroll is idle.
       // The wide caustics are deliberately soft. Keep a fixed budget for
@@ -153,6 +164,7 @@ function opticalProgram(canvas: HTMLCanvasElement) {
       gl.uniform4f(lens, p.x, p.y, p.radius / size, p.ratio);
       gl.uniform4f(travel, p.progress, p.scene, p.edge / size, p.opacity);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
+      return true;
     },
     dispose() {
       // The same canvas is reused across routes. Release the backing surface
@@ -179,7 +191,9 @@ export function createPassage(surface: HTMLElement) {
   const lose = (event: Event) => {
     event.preventDefault();
     engine = null;
+    last = "";
     surface.dataset.optics = "light";
+    window.dispatchEvent(new Event("resize"));
   };
   const restore = () => {
     prepared = false;
@@ -213,9 +227,12 @@ export function createPassage(surface: HTMLElement) {
       surface.style.setProperty("--x", p.x + "px");
       surface.style.setProperty("--y", p.y + "px");
       surface.style.setProperty("--r", p.radius + "px");
-      if (engine) {
-        engine.draw(p, w, h);
-      } else {
+      if (engine && !engine.draw(p, w, h)) {
+        engine.dispose();
+        engine = null;
+        surface.dataset.optics = "light";
+      }
+      if (!engine) {
         // Use one fixed-size reflected texture on the compositor. Painting
         // an enormous gradient at a new size on each frame is expensive.
         const scale = Math.min(p.edge, Math.hypot(w, h) * .97) / 256;

@@ -435,6 +435,73 @@ body:has(> .passage:not([hidden])) > .site-header:not(.is-home)::before {
 .footer-meta small {
   font-size: inherit;
 }
+.motion-setting {
+  display: inline-flex;
+  gap: 0.52em;
+  align-items: center;
+  min-height: 44px;
+  line-height: 1.3;
+}
+.motion-setting span {
+  display: inline-flex;
+  align-items: center;
+  width: 1.92em;
+  height: 1.12em;
+  padding-inline: 0.15em;
+  border: 1px solid currentColor;
+  border-radius: 1em;
+}
+.motion-setting span::before {
+  content: "";
+  width: 0.61em;
+  height: 0.61em;
+  background: currentColor;
+  border-radius: 50%;
+}
+.motion-setting[aria-pressed="true"] span {
+  background: var(--blue);
+  border-color: var(--blue);
+  justify-content: flex-end;
+}
+.motion-setting[aria-pressed="true"] span::before {
+  background: white;
+}
+@media (max-width: 480px) {
+  .footer-meta {
+    flex-wrap: wrap;
+  }
+  .motion-setting {
+    order: -1;
+    width: 100%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .motion-setting {
+    display: none;
+  }
+}
+html[data-static] {
+  scroll-behavior: auto;
+}
+html[data-static] *,
+html[data-static] *::before,
+html[data-static] *::after {
+  animation: none !important;
+  transition: none !important;
+}
+html[data-static] .prologue {
+  height: var(--stage);
+}
+html[data-static] .film {
+  position: relative;
+}
+html[data-static] .film::after {
+  opacity: 1;
+  background: linear-gradient(transparent 90%, #092144);
+}
+html[data-static] :is(.pointer, .passage, .cinema video) {
+  display: none;
+}
 .footer-meta a:hover {
   text-decoration: underline;
 }

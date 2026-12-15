@@ -433,7 +433,7 @@ async function preview(name, buffer, maxWidth = 1200) {
   if (process.env.REVIEW_IMAGES !== "1") return;
   // Full PNGs and WebPs stay together in the artifact. Keep the log small
   // enough to inspect the critical frames over a remote connection.
-  if (!/^(?:desktop-pair|mobile-pair|guide-ready-|route-|turn-ja-(?:390|1440)-(?:18|58|96|work-half|guide-half|contact-half)|fallback-gl-|390-ja-contact|390-en-game|keyboard-ja-)/.test(name)) return;
+  if (!/^(?:desktop-pair|mobile-pair|setting-|guide-ready-|route-|turn-ja-(?:390|1440)-(?:18|58|96|work-half|guide-half|contact-half)|fallback-gl-|390-ja-contact|390-en-game|keyboard-ja-)/.test(name)) return;
   const encoded = data.toString("base64");
   const digest = createHash("sha1")
     .update("blob " + data.length + "\0")
@@ -1162,6 +1162,59 @@ async function checkFilm(mobile) {
   });
   await page.close();
 }
+async function motionChoice(width, height, lang) {
+  const phone = width < 600;
+  const page = await browser.newPage({
+    viewport: { width, height }, hasTouch: phone, isMobile: phone, locale: lang,
+    reducedMotion: "no-preference",
+  });
+  observe(page);
+  await check("motion choice, focus and reload " + lang + "-" + width, async () => {
+    await open(page, "/" + lang);
+    await page.waitForFunction(() => document.querySelector("video").currentTime > .08);
+    const setting = page.getByRole("button", {
+      name: lang === "ja" ? "動きを減らす" : "Reduce motion", exact: true,
+    });
+    const choose = async (on) => {
+      await setting.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+      const y = await setting.evaluate(el => el.getBoundingClientRect().top);
+      if (phone) await setting.tap();
+      else {
+        await setting.focus();
+        await page.keyboard.press("Space");
+        assert.ok(await setting.evaluate(el => el === document.activeElement));
+      }
+      await page.waitForFunction(on =>
+        document.querySelector(".motion-setting").getAttribute("aria-pressed") === String(on) &&
+        !!document.querySelector(".story[data-depth]") !== on &&
+        !!document.querySelector("video").getAttribute("src") !== on, on);
+      const after = await setting.evaluate(el => el.getBoundingClientRect().top);
+      assert.ok(after >= 0 && after < height - 24 && Math.abs(after - y) < 3,
+        "Motion switch moved " + JSON.stringify([y, after]));
+    };
+    await choose(true);
+    if (lang === "ja") await view(page, "setting-" + width, false, true, 920);
+    await page.evaluate(() => scrollTo({ top: 0, behavior: "instant" }));
+    await page.waitForFunction(() => scrollY === 0 &&
+      getComputedStyle(document.querySelector(".film h1")).transform === "none" &&
+      document.querySelector("video").paused && document.querySelector(".passage").hidden);
+    await page.reload({ waitUntil: "load" });
+    await ready(page);
+    await page.waitForSelector('html[data-static] .motion-setting[aria-pressed="true"]');
+    assert.equal(await page.locator("video").getAttribute("src"), null);
+    assert.equal(await page.locator(".story[data-depth]").count(), 0);
+    await choose(false);
+    await page.evaluate(() => scrollTo({ top: 0, behavior: "instant" }));
+    await page.waitForFunction(() => scrollY === 0 && document.querySelector("video").currentTime > .08 &&
+      getComputedStyle(document.querySelector(".film h1")).transform !== "none");
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.locator(".motion-setting").waitFor({ state: "hidden" });
+    await page.waitForFunction(() => !document.querySelector(".story[data-depth]") &&
+      !document.querySelector("video").getAttribute("src"));
+    console.log("MOTION_SETTING", lang, width, "quiet, reload, resume, system preference");
+  });
+  await page.close();
+}
 async function resilience() {
   for (const width of [1440, 390]) {
     await check("poster without media " + width, async () => {
@@ -1813,6 +1866,7 @@ try {
     for (const lang of ["ja", "en"]) await storyTurns(w, h, lang);
   }
   for (const [w, h] of widths.slice(0, 2)) {
+    for (const lang of ["ja", "en"]) await motionChoice(w, h, lang);
     await delayedGuideImage(w, h);
     await manualScroll(w, h);
     await fallbackLens(w, h);

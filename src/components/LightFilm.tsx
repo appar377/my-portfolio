@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { MoveDown } from "lucide-react";
 import type { Locale } from "@/i18n/routing";
 import { cameraFor } from "./scrollCamera";
+import { wantsLessMotion } from "./MotionSetting";
 import { chapterLink } from "./chapterLink";
 import orbit from "@/content/orbit.json";
 import wideLens from "@/content/wide-lens.json";
@@ -61,12 +62,13 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
     const travelCamera = cameraFor(root);
     const portrait = matchMedia(tallQuery);
     const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+    const still = () => reduced.matches || wantsLessMotion();
     let active = true;
     let visible = false;
     let covered = false;
     let playRequest = 0;
     let request = 0;
-    let lastPreference = reduced.matches;
+    let lastPreference = still();
     let lastTime = -1;
     let orbitWeight = 1;
     let depthTravel = 0;
@@ -95,8 +97,8 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
     const draw = (now: number) => {
       request = 0;
       if (!active) return;
-      if (lastPreference !== reduced.matches) loadSource();
-      const quiet = reduced.matches || blocked;
+      if (lastPreference !== still()) loadSource();
+      const quiet = still() || blocked;
       const nativeY = window.scrollY;
       const position = quiet ? nativeY : travelCamera.sample(nativeY, now);
       const layoutChanged = dirty || position !== prevScroll;
@@ -240,7 +242,7 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
       onScroll();
     };
     const move = (event: PointerEvent) => {
-      if (event.pointerType !== "mouse" || reduced.matches || blocked) return;
+      if (event.pointerType !== "mouse" || still() || blocked) return;
       mouseX = (event.clientX / innerWidth) * 2 - 1;
       mouseY = (event.clientY / innerHeight) * 2 - 1;
       queue();
@@ -251,7 +253,7 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
     };
     const playback = () => {
       if (!active) return;
-      if (!visible || covered || document.hidden || reduced.matches || blocked) {
+      if (!visible || covered || document.hidden || still() || blocked) {
         playRequest++;
         video.pause();
       } else if (video.paused && video.getAttribute("src")) {
@@ -268,8 +270,9 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
     const loadSource = () => {
       if (!active) return;
       resized = true;
-      lastPreference = reduced.matches;
-      if (!reduced.matches) {
+      lastPreference = still();
+      if (lastPreference) mouseX = mouseY = x = y = 0;
+      if (!lastPreference) {
         const src = "/optics/" + (portrait.matches ? "tall" : "wide") + ".mp4";
         if (video.getAttribute("src") !== src) {
           root.removeAttribute("data-playing");
@@ -302,7 +305,7 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
       setBlocked(true);
     };
     const resize = new ResizeObserver(() => {
-      if (lastPreference !== reduced.matches) loadSource();
+      if (lastPreference !== still()) loadSource();
       else measure();
     });
     observe.observe(filmBox);
@@ -317,6 +320,7 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
     video.addEventListener("seeked", queue);
     video.addEventListener("error", fail);
     reduced.addEventListener("change", loadSource);
+    window.addEventListener("motionchange", loadSource);
     portrait.addEventListener("change", loadSource);
     window.addEventListener("scroll", onScroll, { passive: true });
     document.addEventListener("visibilitychange", playback);
@@ -338,6 +342,7 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
       video.removeEventListener("seeked", queue);
       video.removeEventListener("error", fail);
       reduced.removeEventListener("change", loadSource);
+      window.removeEventListener("motionchange", loadSource);
       portrait.removeEventListener("change", loadSource);
       window.removeEventListener("scroll", onScroll);
       document.removeEventListener("visibilitychange", playback);

@@ -1,6 +1,7 @@
 // A fragment created by a plain browser jump can have an empty history state.
 // Use Next's patched History API so Back also restores the previous route tree.
 import type { MouseEvent } from "react";
+import { wantsLessMotion } from "./MotionSetting";
 
 export function chapterLink(event: MouseEvent<HTMLAnchorElement>) {
   if (event.defaultPrevented || event.button !== 0 ||
@@ -18,7 +19,7 @@ export function chapterLink(event: MouseEvent<HTMLAnchorElement>) {
   requestAnimationFrame(() => {
     if (!chapter.isConnected) return;
     chapter.focus({ preventScroll: true });
-    const quiet = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const quiet = wantsLessMotion() || matchMedia("(prefers-reduced-motion: reduce)").matches;
     chapter.scrollIntoView({ block: "start", behavior: quiet ? "instant" : "smooth" });
   });
 }
