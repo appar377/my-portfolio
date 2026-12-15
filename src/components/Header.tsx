@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Menu, X, ArrowUpRight } from "lucide-react";
+import { X, ArrowUpRight } from "lucide-react";
 import type { Locale } from "@/i18n/routing";
 import { navigationItems } from "@/content/navigation";
 import SettingLang from "./SettingLang";
@@ -67,7 +67,7 @@ export default function Header({ locale }: { locale: Locale }) {
   return (
     <header
       ref={header}
-      className="site-header"
+      className={`site-header${pathname === "/" + locale ? " is-home" : ""}${menuOpen ? " menu-visible" : ""}`}
       onKeyDown={(event) => {
         if (!menuOpen) return;
         if (event.key === "Escape") {
@@ -126,7 +126,7 @@ export default function Header({ locale }: { locale: Locale }) {
             aria-label={menuOpen ? c.closeMenu : c.menu}
             onClick={() => setMenuPath(menuOpen ? null : pathname)}
           >
-            {menuOpen ? <X size={24} /> : <Menu size={24} />}
+            {menuOpen ? <X size={28} strokeWidth={1.6} aria-hidden="true" /> : <span aria-hidden="true" className="hamburger" />}
           </button>
         </div>
       </div>

@@ -2,107 +2,92 @@
 
 import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
-import type { Locale } from "@/i18n/routing";
 
-export default function StudioMotion({ locale }: { locale: Locale }) {
-  const path = usePathname();
+export default function StudioMotion() {
+  const pathname = usePathname();
   const cursor = useRef<HTMLSpanElement>(null);
-  const bar = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const marker = cursor.current;
-    const progress = bar.current;
-    if (!marker || !progress) return;
-    const root = document.documentElement;
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const fine = window.matchMedia("(hover: hover) and (pointer: fine)");
-    let frame = 0;
-    let active: Element | null = null;
-    let images: HTMLElement[] = [];
-    let enabled = false;
-
-    const hideCursor = () => {
-      active?.removeAttribute("data-tracking");
-      active = null;
-      marker.hidden = true;
-    };
-
-    const track = (event: PointerEvent) => {
-      if (!enabled || !fine.matches || event.pointerType !== "mouse") return;
-      const card = event.target instanceof Element ? event.target.closest("[data-preview]") : null;
-      if (card !== active) hideCursor();
-      if (!card) return;
-      active = card;
-      card.setAttribute("data-tracking", "");
-      marker.hidden = false;
-      marker.style.transform = `translate3d(${event.clientX}px,${event.clientY}px,0) translate(-50%,-50%)`;
-    };
-
-    const render = () => {
-      frame = 0;
-      const viewport = window.innerHeight;
-      const range = root.scrollHeight - viewport;
-      const ratio = range > 0 ? Math.max(0, Math.min(1, window.scrollY / range)) : 0;
-      progress.style.transform = "scaleX(" + ratio + ")";
-      if (!enabled) return;
-      const offsets = images.map((image) => {
-        const rect = image.getBoundingClientRect();
-        if (rect.bottom < 0 || rect.top > viewport) return null;
-        return ((viewport / 2 - rect.top - rect.height / 2) / (viewport + rect.height)) * 0.14;
-      });
-      images.forEach((image, i) => {
-        const offset = offsets[i];
-        if (offset !== null) image.style.setProperty("--shift", (offset * 100).toFixed(2) + "%");
-      });
-    };
-
-    const schedule = () => {
-      hideCursor();
-      if (!frame) frame = requestAnimationFrame(render);
-    };
-
-    const refresh = () => {
-      hideCursor();
-      enabled = !reduced.matches && !root.hasAttribute("data-motion-paused");
-      images = Array.from(document.querySelectorAll<HTMLElement>("[data-parallax]"));
-      if (!enabled) images.forEach((image) => image.style.removeProperty("--shift"));
+    const dot = cursor.current;
+    if (!dot) return;
+    const less = matchMedia("(prefers-reduced-motion: reduce)");
+    const fine = matchMedia("(hover: hover) and (pointer: fine)");
+    const layers = Array.from(document.querySelectorAll<HTMLElement>("[data-float]"));
+    const header = document.querySelector<HTMLElement>(".site-header");
+    const prologue = document.querySelector<HTMLElement>(".prologue");
+    let raf = 0;
+    let last = window.scrollY;
+    let x = -100, y = -100, targetX = -100, targetY = -100;
+    let needLayout = true;
+    let hovering = false;
+    function paint() {
+      raf = 0;
+      if (needLayout) {
+        needLayout = false;
+        const h = innerHeight;
+        const positions = layers.map((el) => el.getBoundingClientRect());
+        const boundary = prologue?.getBoundingClientRect().bottom ?? 0;
+        layers.forEach((el, i) => {
+          const pos = positions[i];
+          const distance = Math.min(1,Math.max(-1,(pos.top + pos.height/2 - h/2) / h));
+          const offset = less.matches ? 0 : distance * Number(el.dataset.float);
+          el.style.setProperty("--float", offset.toFixed(2) + "px");
+        });
+        const top = scrollY;
+        if (header) {
+          header.classList.toggle("light-header", !!prologue && boundary < Math.min(200,innerWidth*.19));
+          if (top < 48 || last-top>2 || less.matches) header.classList.remove("tucked");
+          else if (top>last+3 && top>120) header.classList.add("tucked");
+          header.classList.toggle("scrolled",top>30);
+        }
+        last = top;
+      }
+      if (!dot) return;
+      x += (targetX-x)*.26;
+      y += (targetY-y)*.26;
+      dot.style.transform = `translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0)`;
+      if (hovering && Math.abs(x-targetX)+Math.abs(y-targetY)>.2) schedule();
+    }
+    function schedule() { if (!raf) raf = requestAnimationFrame(paint); }
+    function layout() { needLayout = true; schedule(); }
+    function hide() {
+      hovering = false;
+      dot?.classList.remove("follow", "over");
+    }
+    function pointer(event: PointerEvent) {
+      if (event.pointerType !== "mouse" || !fine.matches || less.matches) return hide();
+      targetX = event.clientX+15;
+      targetY = event.clientY+16;
+      if (!hovering) { x=targetX; y=targetY; }
+      hovering = true;
+      dot?.classList.add("follow");
+      dot?.classList.toggle("over", event.target instanceof Element && !!event.target.closest("button, a, summary"));
       schedule();
-    };
-
-    const changes = new MutationObserver(refresh);
-    changes.observe(root, { attributes: true, attributeFilter: ["data-motion-paused"] });
-    const main = document.querySelector("main");
-    if (main) changes.observe(main, { childList: true, subtree: true });
-    refresh();
-    reduced.addEventListener("change", refresh);
-    fine.addEventListener("change", refresh);
-    window.addEventListener("scroll", schedule, { passive: true });
-    window.addEventListener("resize", schedule);
-    window.addEventListener("blur", hideCursor);
-    window.addEventListener("keydown", hideCursor);
-    document.addEventListener("pointermove", track, { passive: true });
-    document.documentElement.addEventListener("pointerleave", hideCursor);
+    }
+    layout();
+    const observer = new ResizeObserver(layout);
+    observer.observe(document.body);
+    window.addEventListener("scroll", layout, { passive:true });
+    window.addEventListener("resize", layout);
+    window.addEventListener("pointermove", pointer, { passive:true });
+    document.addEventListener("pointerleave", hide);
+    window.addEventListener("blur", hide);
+    window.addEventListener("keydown", hide);
+    less.addEventListener("change", layout);
     return () => {
-      cancelAnimationFrame(frame);
-      hideCursor();
-      changes.disconnect();
-      reduced.removeEventListener("change", refresh);
-      fine.removeEventListener("change", refresh);
-      window.removeEventListener("scroll", schedule);
-      window.removeEventListener("resize", schedule);
-      window.removeEventListener("blur", hideCursor);
-      window.removeEventListener("keydown", hideCursor);
-      document.removeEventListener("pointermove", track);
-      document.documentElement.removeEventListener("pointerleave", hideCursor);
+      cancelAnimationFrame(raf);
+      observer.disconnect();
+      window.removeEventListener("scroll", layout);
+      window.removeEventListener("resize", layout);
+      window.removeEventListener("pointermove", pointer);
+      document.removeEventListener("pointerleave", hide);
+      window.removeEventListener("blur", hide);
+      window.removeEventListener("keydown", hide);
+      less.removeEventListener("change", layout);
+      header?.classList.remove("light-header", "tucked", "scrolled");
+      hide();
     };
-  }, [path]);
+  }, [pathname]);
 
-  return (
-    <>
-      <div ref={bar} className="read-progress" aria-hidden="true" />
-      <span ref={cursor} hidden className="case-cursor" aria-hidden="true">
-        {locale === "ja" ? "見る" : "View"}
-      </span>
-    </>
-  );
+  return <span className="pointer" ref={cursor} aria-hidden="true" />;
 }

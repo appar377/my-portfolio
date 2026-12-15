@@ -1,8 +1,8 @@
-import { notFound } from "next/navigation";
+import { redirect } from "next/navigation";
 import { setPageLocale, type LocalePageProps } from "@/i18n/page-locale";
 
-// Legacy sample articles were not authored content.
-export default async function BlogPost({ params }: LocalePageProps) {
-  await setPageLocale(params);
-  notFound();
+// Retain the locale and keep unpublished material out of the response.
+export default async function Unlisted({ params }: LocalePageProps) {
+  const locale = await setPageLocale(params);
+  redirect(`/${locale}/creations`);
 }

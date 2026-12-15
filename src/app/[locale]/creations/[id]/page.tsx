@@ -1,85 +1,79 @@
-import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, MoveRight } from "lucide-react";
+import { MoveLeft, MoveRight } from "lucide-react";
 import type { Locale } from "@/i18n/routing";
 import { setPageLocale } from "@/i18n/page-locale";
-import { brandCopy } from "@/content/brand";
 import { caseFor } from "@/content/case-studies";
-import { displayWorkCases, findDisplayWork, findNextWork } from "@/content/work-copy";
-import { ContactCallout, Tags, WorkGraphic } from "@/components/PortfolioUI";
+import { entries, findEntry } from "@/content/work-index";
+import { findDisplayWork } from "@/content/work-copy";
+import { copy } from "@/content/studio-pages";
+import { ContactLink, EndMark, WorkImage } from "@/components/Editorial";
 
 type Props = { params: Promise<{ locale: Locale; id: string }> };
 
 export function generateStaticParams() {
-  return displayWorkCases.map(({ id }) => ({ id }));
+  return entries.map(({ id }) => ({ id }));
 }
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata({ params }: Props) {
   const { locale, id } = await params;
-  const work = findDisplayWork(id);
+  const work = findEntry(id);
   if (!work) notFound();
-  return { title: work.title[locale], description: caseFor(id).result[locale] };
+  return { title: work[locale].name, description: work[locale].summary };
 }
 
-export default async function CreationDetail({ params }: Props) {
+export default async function Detail({ params }: Props) {
   const { id } = await params;
   const locale = await setPageLocale(params);
-  const work = findDisplayWork(id);
-  if (!work) notFound();
-  const ja = locale === "ja";
+  const work = findEntry(id);
+  const detail = findDisplayWork(id);
+  if (!work || !detail) notFound();
   const study = caseFor(id);
-  const next = findNextWork(id);
+  const next = entries[(entries.indexOf(work) + 1) % entries.length];
+  const ja = locale === "ja";
+  const c = copy[locale];
+  const sections = [study.challenge, study.responsibility, study.result];
+
   return (
     <>
       <article className="page-width inner-page case-page">
-        <Link className="text-link back" href={`/${locale}/creations`}>
-          <ArrowLeft aria-hidden="true" />{ja ? "開発事例一覧へ" : "All case studies"}
+        <Link className="back-link" href={`/${locale}/creations`}>
+          <MoveLeft aria-hidden="true" />{ja ? "開発事例一覧" : "All work"}
         </Link>
-        <header className="detail-hero">
+        <header className="case-intro">
           <div>
-            <p className="field">{study.field[locale]}</p>
-            <h1>{work.title[locale]}</h1>
-            <p className="lead">{study.challenge[locale]}</p>
+            <p className="kicker">{work[locale].name}</p>
+            <h1><EndMark>{work[locale].headline}</EndMark></h1>
           </div>
-          <WorkGraphic id={id} detail />
+          <div className="case-photo"><WorkImage work={work} priority /></div>
         </header>
-        <p className="note">{brandCopy[locale].note}</p>
-        <div className="case-body">
-          <div>
-            <section>
-              <h2>{ja ? "担当した範囲" : "Our contribution"}</h2>
-              <p>{study.responsibility[locale]}</p>
+        <div className="case-sections">
+          {sections.map((text, i) => (
+            <section key={c.caseParts[i]}>
+              <h2>{c.caseParts[i]}</h2>
+              <p>{text[locale]}</p>
             </section>
-            <section>
-              <h2>{ja ? "実装したこと" : "What changed"}</h2>
-              <p>{study.result[locale]}</p>
-            </section>
-          </div>
-          <aside>
-            <dl>
-              <dt>{ja ? "期間" : "Period"}</dt>
-              <dd>{work.period[locale]}</dd>
-              <dt>{ja ? "使用技術" : "Technologies"}</dt>
-              <dd><Tags items={work.technologies} /></dd>
-            </dl>
-          </aside>
-        </div>
-        <details className="disclosure">
-          <summary>{ja ? "実装の詳細" : "Implementation details"}</summary>
-          {work.sections.map((section) => (
-            <div key={section.title.en}>
-              <h3>{section.title[locale]}</h3>
-              <p>{section.body[locale]}</p>
-            </div>
           ))}
+        </div>
+        <details className="implementation">
+          <summary>{ja ? "実装の詳細" : "Implementation details"}</summary>
+          {detail.sections.map(({ title, body }) => (
+            <section key={title.en}>
+              <h3>{title[locale]}</h3>
+              <p>{body[locale]}</p>
+            </section>
+          ))}
+          <p className="stack" lang="en">{detail.technologies.join("  ·  ")}</p>
+          {!/確認中|to be confirmed/.test(detail.period[locale]) && <p>{detail.period[locale]}</p>}
         </details>
-        <Link className="next-case" href={`/${locale}/creations/${next.id}`}>
-          <span>{ja ? "次の事例" : "Next case"}</span>
-          <strong>{next.title[locale]}</strong><MoveRight aria-hidden="true" />
+        <p className="small">{c.note}</p>
+        <Link href={`/${locale}/creations/${next.id}`} className="next-work">
+          <span>{ja ? "次の事例" : "Next project"}</span>
+          <strong>{next[locale].name}</strong>
+          <MoveRight aria-hidden="true" />
         </Link>
       </article>
-      <ContactCallout locale={locale} />
+      <ContactLink locale={locale} />
     </>
   );
 }

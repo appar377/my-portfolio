@@ -1,0 +1,182 @@
+"use client";
+
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { MoveDown, Pause, Play } from "lucide-react";
+import type { Locale } from "@/i18n/routing";
+import orbit from "@/content/orbit.json";
+
+const clamp = (n: number) => Math.max(0, Math.min(1, n));
+const ease = (n: number) => clamp(n) ** 2 * (3 - 2 * clamp(n));
+const tallQuery = "(max-width: 700px), (max-width: 960px) and (orientation: portrait)";
+
+export default function LightFilm({ children, locale }: { children: ReactNode; locale: Locale }) {
+  const stage = useRef<HTMLElement>(null);
+  const film = useRef<HTMLVideoElement>(null);
+  const sapphire = useRef<HTMLDivElement>(null);
+  const progress = useRef<HTMLSpanElement>(null);
+  const [paused, setPaused] = useState(false);
+  const [blocked, setBlocked] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const ja = locale === "ja";
+  const stopped = paused || blocked;
+
+  useEffect(() => {
+    const root = stage.current;
+    const video = film.current;
+    const ball = sapphire.current;
+    const meter = progress.current;
+    if (!root || !video || !ball || !meter) return;
+    const portrait = matchMedia(tallQuery);
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+    let active = true;
+    let visible = true;
+    let waiting = false;
+    let request = 0;
+    let previous = -1;
+    let lastFrame = -1;
+    let scroll = 0;
+    let x = 0, y = 0, mouseX = 0, mouseY = 0;
+    let dirty = true;
+
+    const draw = () => {
+      request = 0;
+      if (!active) return;
+      const quiet = reduced.matches || paused;
+      if (dirty) {
+        dirty = false;
+        const bounds = root.getBoundingClientRect();
+        const extra = bounds.height - (root.firstElementChild as HTMLElement).offsetHeight;
+        scroll = quiet ? 0 : clamp(-bounds.top / Math.max(1,extra));
+        const near = ease(scroll/.93);
+        const peek = ease((scroll-.10)/.56);
+        root.style.setProperty("--approach", near.toFixed(4));
+        root.style.setProperty("--peek", peek.toFixed(4));
+        root.style.setProperty("--turn", ease((scroll-.46)/.54).toFixed(4));
+        root.style.setProperty("--bend", (Math.sin(scroll*Math.PI)*.94).toFixed(4));
+        root.style.setProperty("--wash", ease((scroll-.62)/.38).toFixed(4));
+        root.dataset.entered = String(scroll > .65);
+      }
+      const t = (video.currentTime % 12) / 12;
+      const index = Math.floor(t*120) % 120;
+      const delta = Math.abs(mouseX-x) + Math.abs(mouseY-y);
+      if (delta > .001 || previous !== scroll || lastFrame !== index) {
+        x = quiet ? 0 : x+(mouseX-x)*.10;
+        y = quiet ? 0 : y+(mouseY-y)*.10;
+        root.style.setProperty("--look-x", x.toFixed(3));
+        root.style.setProperty("--look-y", y.toFixed(3));
+        const sample = t*60;
+        const i = Math.floor(sample);
+        const values = orbit[i].map((v, axis) => v + (orbit[i+1][axis]-v)*(sample-i));
+        const travel = ease((scroll-.08)/.76);
+        const shiftX = values[0]*50 - travel*151 + x*13;
+        const shiftY = values[1]*50 + travel*84 + y*11;
+        const z = 1 + values[2]/740 + travel*.1;
+        ball.style.transform = `translate3d(${shiftX.toFixed(2)}%,${shiftY.toFixed(2)}%,0) scale(${z.toFixed(4)})`;
+        ball.style.backgroundPosition = `${(index%10)/9*100}% ${Math.floor(index/10)/11*100}%`;
+        previous = scroll;
+        lastFrame = index;
+      }
+      meter.style.transform = `scaleX(${t})`;
+      if ((!video.paused && visible && !document.hidden) || (!quiet && delta>.001)) queue();
+    };
+    const queue = () => { if (!request && active) request = requestAnimationFrame(draw); };
+    const onScroll = () => { dirty = true; queue(); };
+    const move = (event: PointerEvent) => {
+      if (event.pointerType !== "mouse" || reduced.matches || paused) return;
+      mouseX = event.clientX / innerWidth * 2 - 1;
+      mouseY = event.clientY / innerHeight * 2 - 1;
+      queue();
+    };
+    const leave = () => { mouseX=mouseY=0; queue(); };
+    const playback = () => {
+      if (!visible || document.hidden || reduced.matches || paused || blocked) {
+        video.pause();
+      } else if (!waiting && video.paused && video.src) {
+        waiting = true;
+        video.play().catch((error) => {
+          if (active && error.name !== "AbortError") setBlocked(true);
+        }).finally(() => { waiting = false; });
+      }
+      onScroll();
+    };
+    const loadSource = () => {
+      if (!reduced.matches) {
+        const src = "/optics/" + (portrait.matches ? "tall" : "wide") + ".mp4";
+        if (video.getAttribute("src") !== src) {
+          video.src = src;
+          video.muted = true;
+          video.load();
+          setFailed(false);
+        }
+      }
+      playback();
+    };
+    const observe = new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting;
+      playback();
+    });
+    const fail = () => { setFailed(true); setBlocked(true); };
+    const resize = new ResizeObserver(onScroll);
+    observe.observe(root);
+    resize.observe(root);
+    root.addEventListener("pointermove", move, { passive: true });
+    root.addEventListener("pointerleave", leave);
+    video.addEventListener("playing", queue);
+    video.addEventListener("seeked", queue);
+    video.addEventListener("error", fail);
+    reduced.addEventListener("change", loadSource);
+    portrait.addEventListener("change", loadSource);
+    window.addEventListener("scroll", onScroll, { passive:true });
+    document.addEventListener("visibilitychange", playback);
+    loadSource();
+    return () => {
+      active = false;
+      cancelAnimationFrame(request);
+      observe.disconnect();
+      resize.disconnect();
+      root.removeEventListener("pointermove", move);
+      root.removeEventListener("pointerleave", leave);
+      video.removeEventListener("playing", queue);
+      video.removeEventListener("seeked", queue);
+      video.removeEventListener("error", fail);
+      reduced.removeEventListener("change", loadSource);
+      portrait.removeEventListener("change", loadSource);
+      window.removeEventListener("scroll", onScroll);
+      document.removeEventListener("visibilitychange", playback);
+      video.pause();
+    };
+  }, [paused, blocked]);
+
+  function toggle() {
+    if (stopped) {
+      setBlocked(false);
+      setPaused(false);
+    } else setPaused(true);
+  }
+  return (
+    <section className="prologue" ref={stage} data-paused={stopped}>
+      <div className="film">
+        <div className="cinema" aria-hidden="true">
+          <video ref={film} playsInline muted loop preload="none" disablePictureInPicture hidden={failed} />
+          <div className="aperture" />
+          <div className="sapphire" ref={sapphire} />
+        </div>
+        <div className="page-width film-content">{children}</div>
+        <div className="film-tools">
+          <a href="#selected" className="down" aria-label={ja ? "次のセクションへ" : "Next section"}>
+            <MoveDown aria-hidden="true" />
+          </a>
+          {!failed && (
+            <div className="film-control">
+              <span className="timeline" aria-hidden="true"><span ref={progress} /></span>
+              <button type="button" onClick={toggle} className="toggle-film"
+                aria-label={stopped ? (ja ? "映像を再生" : "Play film") : (ja ? "映像を一時停止" : "Pause film")}>
+                {stopped ? <Play aria-hidden="true" /> : <Pause aria-hidden="true" />}
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}

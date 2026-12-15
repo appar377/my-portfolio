@@ -1,47 +1,83 @@
 "use client";
 
-import { useState } from "react";
-import { Check } from "lucide-react";
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { MoveRight, ArrowUpRight } from "lucide-react";
 import type { Locale } from "@/i18n/routing";
-import type { WorkCase, WorkCategory } from "@/content/work";
-import { WorkCard, workCategories } from "./PortfolioUI";
+import { entries, filters, type Filter } from "@/content/work-index";
+import { WorkImage } from "./Editorial";
 
-const labels = {
-  ja: { all: "すべて", business: "業務アプリ", automation: "業務自動化", frontend: "フロントエンド", game: "ゲーム" },
-  en: { all: "All", business: "Business apps", automation: "Automation", frontend: "Frontend", game: "Games" },
-};
+type Props = { locale: Locale; labels: readonly string[]; home?: boolean; summaries?: readonly string[] };
 
-type WorkSummary = Pick<WorkCase, "id" | "title" | "category">;
+export default function WorkExplorer({ locale, labels, home = false, summaries }: Props) {
+  const [filter, setFilter] = useState<Filter>("all");
+  const [active, setActive] = useState("");
+  const ja = locale === "ja";
+  const available = home ? entries.slice(0,2) :
+    entries.filter((item) => filter === "all" || item.filter === filter);
+  const front = available.find((item) => item.id === active) ?? available[0];
+  const behind = available.find((item) => item.id !== front.id);
+  const route = `/${locale}/creations/`;
 
-export default function WorkExplorer({ locale, entries }: { locale: Locale; entries: WorkSummary[] }) {
-  const [category, setCategory] = useState<WorkCategory | "all">("all");
-  const visible = entries.filter((work) => category === "all" || work.category === category);
+  useEffect(() => {
+    if (home) return;
+    function sync() {
+      const param = new URL(location.href).searchParams.get("filter");
+      setFilter(filters.find((key) => key === param) ?? "all");
+      setActive("");
+    }
+    sync();
+    window.addEventListener("popstate", sync);
+    return () => window.removeEventListener("popstate", sync);
+  }, [home]);
 
+  function select(key: Filter) {
+    if (key === filter) return;
+    const url = new URL(location.href);
+    if (key === "all") url.searchParams.delete("filter");
+    else url.searchParams.set("filter", key);
+    history.pushState(null, "", url);
+    window.dispatchEvent(new Event("filterchange"));
+    setFilter(key);
+    setActive("");
+  }
   return (
-    <>
-      <div className="filters" role="group" aria-label={locale === "ja" ? "実績の絞り込み" : "Filter work"}>
-        {(["all", ...workCategories] as const).map((item) => (
-          <button
-            key={item}
-            type="button"
-            onClick={() => setCategory(item)}
-            aria-pressed={category === item}
-          >
-            <Check size={16} aria-hidden="true" />
-            {labels[locale][item]}
-          </button>
-        ))}
+    <div className={home ? "folio featured" : "folio catalogue"}>
+      {!home && (
+        <>
+          <div className="filters" role="group" aria-label={ja ? "事例を絞り込む" : "Filter work"}>
+            {filters.map((key,i) => (
+              <button type="button" key={key} aria-pressed={filter === key}
+                aria-controls="results" onClick={() => select(key)}>{labels[i]}</button>
+            ))}
+          </div>
+          <p className="sr-only" role="status">
+            {ja ? `${available.length}件の事例` : `${available.length} project${available.length === 1 ? "" : "s"}`}
+          </p>
+        </>
+      )}
+      <div className="prints" data-float="35">
+        {behind && <div key={behind.id} className="print back-print" aria-hidden="true"><WorkImage work={behind} /></div>}
+        <Link key={front.id} className="print front-print" href={route + front.id}
+          aria-label={front[locale].name} tabIndex={-1}>
+          <WorkImage work={front} priority={!home} />
+          <div className="mobile-print"><WorkImage work={front} mobile priority={!home} /></div>
+        </Link>
       </div>
-      <p className="result-count" role="status">
-        {locale === "ja"
-          ? `${visible.length}件を表示 / 全${entries.length}件`
-          : `Showing ${visible.length} of ${entries.length} case studies`}
-      </p>
-      <div className="work-grid">
-        {visible.map((work) => (
-          <WorkCard key={work.id} work={work} locale={locale} headingLevel="h2" />
+      <ul className="work-list" id="results">
+        {available.map((entry, i) => (
+          <li key={entry.id} className={entry.id === front.id ? "active" : undefined}>
+            <Link href={route + entry.id}
+              onFocus={() => setActive(entry.id)}
+              onPointerEnter={(event) => { if (event.pointerType === "mouse") setActive(entry.id); }}>
+              <span className="work-name">{entry[locale].name}</span>
+              <MoveRight className="row-arrow" aria-hidden="true" />
+              <ArrowUpRight className="mobile-arrow" aria-hidden="true" />
+              {summaries?.[i] && <span className="work-deck">{summaries[i]}</span>}
+            </Link>
+          </li>
         ))}
-      </div>
-    </>
+      </ul>
+    </div>
   );
 }

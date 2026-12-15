@@ -1,37 +1,37 @@
-import type { Metadata } from "next";
-import Link from "next/link";
 import { setPageLocale, type LocalePageProps } from "@/i18n/page-locale";
-import { PageIntro } from "@/components/PortfolioUI";
-import EnquiryMemo from "@/components/EnquiryMemo";
+import { copy } from "@/content/studio-pages";
+import Worksheet from "@/components/Worksheet";
+import { LineLink } from "@/components/Editorial";
 
-const copy = {
-  ja: {
-    title: "ご相談の準備",
-    body: "依頼したいことが固まっていなくても、今の手順と困っていることから相談内容を整理できます。",
-  },
-  en: {
-    title: "Plan your enquiry",
-    body: "You can start a brief before the scope is clear. Describe the current workflow and where you get stuck.",
-  },
-};
-
-export async function generateMetadata({ params }: LocalePageProps): Promise<Metadata> {
+export async function generateMetadata({ params }: LocalePageProps) {
   const locale = await setPageLocale(params);
-  return { title: copy[locale].title, description: copy[locale].body };
+  return { title: locale === "ja" ? "お問い合わせ" : "Contact", description: copy[locale].notice };
 }
 
 export default async function Contact({ params }: LocalePageProps) {
   const locale = await setPageLocale(params);
-  const ja = locale === "ja";
+  const c = copy[locale];
   return (
-    <div className="page-width inner-page enquiry-page">
-      <PageIntro eyebrow="Abocado / Enquiries" {...copy[locale]} />
-      <section className="pending">
-        <h2>{ja ? "お問い合わせは受付準備中です" : "Online enquiries are not open yet"}</h2>
-        <p>{ja ? "相談メモはコピーとダウンロード専用です。このページから送信はできません。" : "You can only copy or download this template. You cannot send a message from this page."}</p>
+    <div className="inner-page contact-page">
+      <Worksheet locale={locale} />
+      <section className="page-width brief" id="worksheet">
+        <div>
+          <h2>{c.sheetName}</h2>
+          <p>{c.sheetLead}</p>
+          <p className="small">{c.privacy}</p>
+        </div>
+        <div>
+          <ol>
+            {c.prompts.map((line, i) => (
+              <li key={line}><span aria-hidden="true">0{i+1}</span>{line}</li>
+            ))}
+          </ol>
+          <p className="small">{c.example}</p>
+        </div>
       </section>
-      <EnquiryMemo locale={locale} />
-      <Link className="text-link" href={`/${locale}/services`}>{ja ? "依頼できることを確認する" : "Explore our services"}</Link>
+      <div className="page-width page-outro">
+        <LineLink href={`/${locale}/services`}>{c.svcLink}</LineLink>
+      </div>
     </div>
   );
 }

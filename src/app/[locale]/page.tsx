@@ -1,71 +1,53 @@
 import Link from "next/link";
 import { MoveRight } from "lucide-react";
 import { setPageLocale, type LocalePageProps } from "@/i18n/page-locale";
-import { brandCopy } from "@/content/brand";
-import { displayWorkCases } from "@/content/work-copy";
-import { services } from "@/content/studio";
-import { ContactCallout, WorkCard } from "@/components/PortfolioUI";
-import Products from "@/components/Products";
-import StudioSculpture from "@/components/StudioSculpture";
-import WorkProcess from "@/components/WorkProcess";
-
-const featured = new Set(["business-web-mobile", "workflow-automation", "investment-information"]);
-const selected = displayWorkCases.filter((work) => featured.has(work.id));
-const additional = displayWorkCases.filter((work) => !featured.has(work.id));
+import { copy } from "@/content/studio-pages";
+import { Arch, EndMark, LineLink, Stages } from "@/components/Editorial";
+import LightFilm from "@/components/LightFilm";
+import WorkExplorer from "@/components/WorkExplorer";
+import Worksheet from "@/components/Worksheet";
 
 export default async function Home({ params }: LocalePageProps) {
   const locale = await setPageLocale(params);
+  const c = copy[locale];
   const ja = locale === "ja";
-  const c = brandCopy[locale];
-
   return (
     <>
-      <section className="hero" aria-labelledby="hero-title">
-        <div className="page-width hero-layout">
-          <div className="hero-copy">
-            <p className="kicker">Abocado · Development Studio</p>
-            <h1 id="hero-title">{c.headline[0]}<br /><em>{c.headline[1]}</em></h1>
-            <p className="hero-description">{c.body}</p>
-            <div className="actions">
-              <Link className="button" href={`/${locale}/contact`}>{c.contact}<MoveRight aria-hidden="true" /></Link>
-              <Link className="text-link" href="#work">{c.work}</Link>
-            </div>
-            <small className="brief-notice">{c.status}</small>
-          </div>
-          <StudioSculpture locale={locale} />
+      <LightFilm locale={locale}>
+        <div className="film-title">
+          <p lang="en" className="studio-name">Software Development Studio</p>
+          <h1>{c.title.map(line => <span key={line}><EndMark>{line}</EndMark></span>)}</h1>
+          <p className="film-deck">{c.lead}</p>
+          <LineLink href={`/${locale}/creations`}>{c.workLink}</LineLink>
         </div>
-      </section>
-      <nav className="capabilities page-width" aria-label={ja ? "依頼できる開発" : "Development services"}>
-        {services.map((service) => (
-          <Link key={service.id} href={`/${locale}/services#service-${service.id}`}>
-            <span>{service.title[locale]}</span><MoveRight aria-hidden="true" />
-          </Link>
-        ))}
-      </nav>
-      <section className="page-width section work" id="work" aria-labelledby="work-title">
-        <div className="section-heading">
+      </LightFilm>
+      <div className="daylight">
+        <div className="bridge" aria-hidden="true" />
+        <section className="page-width home-work" id="selected" tabIndex={-1}>
+          <h2>{c.homeWork}</h2>
+          <WorkExplorer home locale={locale} labels={c.filters} summaries={c.featured} />
+          <LineLink href={`/${locale}/creations`}>{c.allLink}</LineLink>
+        </section>
+        <section className="page-width home-services">
+          <Arch />
           <div>
-            <p className="kicker">Client work</p>
-            <h2 id="work-title">{c.works}</h2>
+            <Link className="kicker" href={`/${locale}/services`}>{ja ? "できること" : "Services"}</Link>
+            <h2>{ja ? <>どの作業を、<br /><EndMark>変えたいですか。</EndMark></> : <EndMark>{c.svcTitle}</EndMark>}</h2>
+            <div className="task-links">
+              {c.services.map(({ short, slug }) => (
+                <Link key={slug} href={`/${locale}/services#${slug}`}>{short}<MoveRight aria-hidden="true" /></Link>
+              ))}
+            </div>
           </div>
-          <Link className="text-link" href={`/${locale}/creations`}>{c.allWork}</Link>
-        </div>
-        <div className="work-grid">
-          {selected.map((entry) => <WorkCard key={entry.id} locale={locale} work={entry} />)}
-        </div>
-        <p className="note">{c.note}</p>
-        <div className="additional-work">
-          <h3>{ja ? "そのほかの開発経験" : "Other project experience"}</h3>
-          {additional.map((entry) => (
-            <Link key={entry.id} href={`/${locale}/creations/${entry.id}`}>
-              {entry.title[locale]}
-            </Link>
-          ))}
-        </div>
-      </section>
-      <Products locale={locale} />
-      <WorkProcess locale={locale} />
-      <ContactCallout locale={locale} />
+        </section>
+        <section className="page-width home-guide">
+          <p className="kicker">{ja ? "ご依頼ガイド" : "Project guide"}</p>
+          <h2><EndMark>{c.guideHead}</EndMark></h2>
+          <Stages locale={locale} />
+          <LineLink href={`/${locale}/about`}>{c.guideLink}</LineLink>
+        </section>
+        <Worksheet home locale={locale} />
+      </div>
     </>
   );
 }
