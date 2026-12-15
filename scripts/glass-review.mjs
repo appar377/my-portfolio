@@ -1150,6 +1150,88 @@ async function resilience() {
   }
 }
 
+// Route changes should play the short version once. Never hold a click, or
+// restart the dive when navigating history, tabbing or reading a fragment.
+async function opticalNavigation(width, height, lang) {
+  const root = "/" + lang;
+  const page = await browser.newPage({
+    viewport: { width, height }, locale: lang,
+    isMobile: width < 600, hasTouch: width < 600, reducedMotion: "no-preference",
+  });
+  observe(page);
+  await check("page transition and interruption " + lang + "-" + width, async () => {
+    await open(page, root);
+    await page.waitForSelector(".story[data-depth]");
+    await page.evaluate(() => {
+      const lens = document.querySelector(".passage");
+      window.observedLenses = [];
+      const log = new MutationObserver(() => {
+        if (!lens.hidden && !window.observedLenses.includes(location.pathname))
+          window.observedLenses.push(location.pathname);
+      });
+      log.observe(lens, { attributes: true, attributeFilter: ["hidden", "data-scene"] });
+    });
+    const list = root + "/creations";
+    await page.locator(".film-title .line-link").click();
+    await page.waitForURL(base + list);
+    await page.waitForFunction((path) => window.observedLenses?.includes(path), list);
+    const stop = async () => page.waitForFunction(() =>
+      document.querySelector(".passage").hidden && !document.querySelector(".inner-page")?.style.transform);
+    await stop();
+    const details = list + "/business-web-mobile";
+    await page.locator(".work-list a").first().click();
+    await page.waitForURL(base + details);
+    await page.waitForFunction((path) => window.observedLenses?.includes(path), details);
+    if (lang === "ja") await view(page, "route-" + width, false, true, 940);
+    await page.keyboard.press("Tab");
+    await stop();
+    await page.goBack();
+    await page.waitForURL(base + list);
+    await page.waitForSelector(".work-page");
+    await stop();
+    await page.locator(".work-list a").first().focus();
+    await page.evaluate(() => { window.observedLenses = []; });
+    await page.keyboard.press("Enter");
+    await page.waitForURL(base + details);
+    await page.waitForSelector(".case-page");
+    await page.waitForTimeout(100);
+    assert.deepEqual(await page.evaluate(() => window.observedLenses), []);
+    assert.ok(await page.locator(".passage").evaluate((e) => e.hidden));
+  });
+  await page.close();
+}
+
+async function fallbackLens(width, height) {
+  const page = await browser.newPage({
+    viewport: { width, height }, locale: "ja", hasTouch: width < 600, reducedMotion: "no-preference",
+  });
+  observe(page);
+  await check("no WebGL fallback and motion preference change " + width, async () => {
+    await page.addInitScript(() => {
+      const get = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function(type, ...args) {
+        if (type === "webgl2") return null;
+        return get.call(this, type, ...args);
+      };
+    });
+    await open(page, "/ja");
+    await page.waitForSelector(".story[data-depth]");
+    await page.waitForFunction(() => document.querySelector("video").currentTime > .08);
+    await page.evaluate(() => scrollTo({ top: document.querySelector("#work")
+      .getBoundingClientRect().top + scrollY - innerHeight * .51, behavior: "instant" }));
+    await page.waitForSelector('.passage[data-optics="light"]:not([hidden])');
+    await view(page, "fallback-gl-" + width, false, true, 940);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.waitForFunction(() => !document.querySelector(".story[data-depth]"));
+    assert.ok(await page.locator(".passage").isHidden());
+    await page.locator(".home-work > .line-link").click();
+    await page.waitForURL(base + "/ja/creations");
+    await page.waitForSelector(".work-page");
+    assert.ok(await page.locator(".passage").isHidden());
+  });
+  await page.close();
+}
+
 // Exercise the handoff in both directions. A still at the top of a page
 // cannot detect a non-sticky parent, an occluded link, or a jump on reversal.
 async function storyTurns(width, height, lang) {
@@ -1289,7 +1371,23 @@ async function storyTurns(width, height, lang) {
         Math.abs(document.querySelector("#contact").getBoundingClientRect().top) < 2;
     });
     await page.locator("#contact a[download]").click({ trial: true });
-    await page.locator("#contact .sheet-link").click();
+    const inspectContact = async () => page.locator("#contact .sheet-link").evaluate((link) => {
+      const rect = link.getBoundingClientRect();
+      const hero = document.querySelector(".site-header");
+      const hit = document.elementFromPoint(rect.x + rect.width/2, rect.y + rect.height/2);
+      return [scrollY, Math.round(rect.y), Math.round(rect.width),
+        Math.round(hero.getBoundingClientRect().bottom), hero.className,
+        hit?.tagName, String(hit?.className), link.contains(hit), !!link.closest("[inert]"),
+        getComputedStyle(link).pointerEvents, document.querySelector(".passage").hidden];
+    });
+    const homePose = await inspectContact();
+    console.log("CONTACT_TARGET", tag, JSON.stringify(homePose));
+    await page.locator("#contact .sheet-link").click({ timeout: 4800 }).catch(async (error) => {
+      console.log("CONTACT_BLOCK", tag, JSON.stringify(await inspectContact()));
+      console.log("CLICK_TRACE", tag, error.message.replace(/\s+/g, " ").slice(0,1550));
+      await view(page, "blocked-" + tag, false, true, 850);
+      throw error;
+    });
     await page.waitForURL(base + root + "/contact");
     await page.locator(".contact-page .brief li").first().waitFor();
     await ready(page);
@@ -1365,6 +1463,10 @@ try {
   await resilience();
   for (const [w, h] of widths) {
     for (const lang of ["ja", "en"]) await storyTurns(w, h, lang);
+  }
+  for (const [w, h] of widths.slice(0, 2)) {
+    await fallbackLens(w, h);
+    for (const lang of ["ja", "en"]) await opticalNavigation(w, h, lang);
   }
   await fallbackChecks();
   await reviewRedirects();

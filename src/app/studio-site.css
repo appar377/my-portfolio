@@ -2667,7 +2667,7 @@ main {
     padding-block: 0;
   }
   .story[data-depth] .chapter-contact .chapter-face {
-    padding-top: max(calc(var(--header) + 20px), 6vw);
+    padding-top: max(calc(var(--header) + 42px), 6vw);
   }
   .story[data-depth] .chapter-contact .home-sheet {
     padding-top: 0;

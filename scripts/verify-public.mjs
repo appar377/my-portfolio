@@ -212,6 +212,29 @@ async function exercise(browser, lang, width, height) {
     await page.waitForFunction(() => document.querySelector("video").paused);
     await page.locator(".toggle-film").click();
     await page.waitForFunction(() => !document.querySelector("video").paused);
+    // Exercise every passage on the deployed code with the same media files.
+    // Only GET requests to this host are allowed in the browser context.
+    const points = await page.locator(".chapter").evaluateAll((pages) =>
+      pages.map((item) => [item.id, Math.round(item.getBoundingClientRect().top + scrollY)]));
+    assert.deepEqual(points.map(([id]) => id), ["work", "services", "guide", "contact"]);
+    const tracks = [];
+    for (const [i, [id, point]] of points.entries()) {
+      await page.evaluate((position) => scrollTo({ top: position, behavior: "instant" }), point - height * .46);
+      await page.waitForFunction(([id, i]) => {
+        const gate = document.querySelector(".passage");
+        const el = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
+        return !gate.hidden && gate.dataset.scene === String(i) &&
+          el?.closest(".chapter")?.id === id && +parseFloat(gate.style.getPropertyValue("--r")) > 0;
+      }, [id, i]);
+      const mode = await page.locator(".passage").getAttribute("data-optics");
+      assert.ok(["glass", "light"].includes(mode));
+      tracks.push(mode);
+      if (lang === "ja") await capture(page, name + "-to-" + id);
+    }
+    console.log("PASSAGES", name, tracks.join(" "));
+    await page.evaluate(() => scrollTo({ top: 0, behavior: "instant" }));
+    await page.waitForFunction(() =>
+      document.querySelector(".passage").hidden && !document.querySelector("video").paused);
     if (onPhone) await page.locator(".menu-toggle").tap();
     const nav = onPhone ? ".mobile-nav" : ".desktop-nav";
     await page.locator(nav + ' a[href="#contact"]').click();
@@ -228,6 +251,7 @@ async function exercise(browser, lang, width, height) {
     assert.equal(await page.locator(".site-footer .language-switch a:not([aria-current])")
       .getAttribute("href"), alt + "#contact");
     await capture(page, name + "-last");
+    await page.locator("#contact .sheet-link").click({ trial: true });
     await page.goto(origin + path, { waitUntil: "domcontentloaded" });
     await ready(path);
     await page.evaluate(() => scrollTo({ top: 0, behavior: "instant" }));

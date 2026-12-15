@@ -154,7 +154,7 @@ function mountChapters(root: HTMLElement, surface: HTMLElement, layout: () => vo
         }
       }
     });
-    if (scrollY > 0 && firstActive && positions[0] < distance * 1.5) passage.prepare();
+    if (scrollY > 0 && firstActive && positions[0] > 0 && positions[0] < distance * 1.5) passage.prepare();
     passage.project(flights.find((p) => p !== undefined), width, height);
     update = false;
   }
@@ -224,10 +224,60 @@ function mountChapters(root: HTMLElement, surface: HTMLElement, layout: () => vo
   };
 }
 
+type LinkIntent = { path: string; x: number; y: number; at: number };
+
+// Let the router commit normally. If the visitor opened an internal page,
+// carry the lens from the selected object onto the newly rendered page.
+// Loading, Back/Forward, anchors and keyboard navigation stay immediate.
+function enterPage(intent: LinkIntent | null, surface: HTMLElement) {
+  if (!intent || location.pathname !== intent.path || location.hash ||
+    performance.now() - intent.at > 2800 || matchMedia("(prefers-reduced-motion: reduce)").matches)
+    return;
+  const article = document.querySelector<HTMLElement>("main > .inner-page");
+  if (!article) return;
+  const width = document.documentElement.clientWidth;
+  const height = innerHeight;
+  const stage = createPassage(surface);
+  const index = intent.path.endsWith("/contact") ? 3 :
+    intent.path.endsWith("/about") ? 2 : intent.path.endsWith("/services") ? 1 : 0;
+  const initial = [intent.x, intent.y];
+  const events = ["keydown", "pointerdown", "wheel", "touchstart", "resize"];
+  let frame = 0;
+  let done = false;
+  function finish() {
+    if (done) return;
+    done = true;
+    cancelAnimationFrame(frame);
+    for (const event of events) window.removeEventListener(event, finish);
+    stage.dispose();
+    article?.style.removeProperty("transform");
+    article?.style.removeProperty("transform-origin");
+  }
+  for (const event of events) window.addEventListener(event, finish, { passive: true });
+  const rect = article.getBoundingClientRect();
+  article.style.transformOrigin = `${px(width / 2 - rect.left)} ${px(height / 2 - rect.top)}`;
+  stage.prepare();
+  const start = performance.now();
+  const tick = (now: number) => {
+    const u = clamp((now - start) / 765);
+    if (u === 1) return finish();
+    const t = .26 + .74 * (1 - (1-u) ** 1.42);
+    const pose = flight(index, t, initial, width, height);
+    pose.opacity *= 0.91;
+    pose.edge = Math.hypot(width, height) * 1.18;
+    stage.project(pose, width, height);
+    article.style.transform = move(0, 0, .79 + .21 * ease(u / .81), (index % 2 ? 1 : -1) * (1-u)**3);
+    frame = requestAnimationFrame(tick);
+  };
+  tick(start);
+  return finish;
+}
+
 export default function StudioMotion() {
   const pathname = usePathname();
   const cursor = useRef<HTMLSpanElement>(null);
   const surface = useRef<HTMLDivElement>(null);
+  const intent = useRef<LinkIntent | null>(null);
 
   useEffect(() => {
     const dot = cursor.current;
@@ -249,6 +299,23 @@ export default function StudioMotion() {
     let hovering = false;
     const root = document.querySelector<HTMLElement>(".story");
     const story = root && surface.current ? mountChapters(root, surface.current, layout) : null;
+    const dismiss = !root && surface.current ? enterPage(intent.current, surface.current) : undefined;
+    intent.current = null;
+    function remember(event: MouseEvent) {
+      intent.current = null;
+      if (!event.detail || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey ||
+        event.shiftKey || !(event.target instanceof Element)) return;
+      const link = event.target.closest<HTMLAnchorElement>("a[href]");
+      if (!link || link.origin !== location.origin || link.hash || link.download ||
+          link.target || link.pathname === pathname) return;
+      intent.current = {
+        path: link.pathname,
+        x: event.clientX,
+        y: event.clientY,
+        at: performance.now(),
+      };
+    }
+    document.addEventListener("click", remember, true);
     function paint() {
       raf = 0;
       if (needLayout) {
@@ -321,6 +388,8 @@ export default function StudioMotion() {
     return () => {
       cancelAnimationFrame(raf);
       observer.disconnect();
+      dismiss?.();
+      document.removeEventListener("click", remember, true);
       story?.release();
       window.removeEventListener("scroll", layout);
       window.removeEventListener("resize", layout);
