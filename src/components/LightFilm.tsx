@@ -160,7 +160,7 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
     <section className="prologue" ref={stage} data-paused={stopped}>
       <div className="film">
         <div className="cinema" aria-hidden="true">
-          <video ref={film} playsInline muted loop preload="none" disablePictureInPicture hidden={failed} />
+          <video ref={film} playsInline muted loop preload="none" disablePictureInPicture hidden={failed} aria-hidden="true" />
           <div className="aperture" />
           <div className="sapphire" ref={sapphire} />
         </div>

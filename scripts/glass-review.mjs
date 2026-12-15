@@ -300,6 +300,8 @@ async function references(){
       return [q,...[x,y,width,height].map(Math.round),getComputedStyle(target).fontSize];
     }));
     console.log("METRICS", name,JSON.stringify(metrics));
+    const lines=await page.locator(".film-deck").evaluate(el=>Math.round(el.offsetHeight/parseFloat(getComputedStyle(el).lineHeight)));
+    assert.equal(lines,name==="desktop"?2:3);
     const distance=await page.evaluate(()=>document.querySelector(".prologue").offsetHeight-document.querySelector(".film").offsetHeight);
     for (const [key,position] of [["peek",.52],["turn",.89],["bridge",1.66]]){
       await page.evaluate(y=>scrollTo({top:y,behavior:"instant"}),distance*position);
@@ -527,12 +529,79 @@ async function checkFilm(mobile) {
   });
   await page.close();
 }
+async function resilience() {
+  for (const width of [1440,390]) {
+    await check("poster without media "+width,async()=>{
+      const page=await browser.newPage({viewport:{width,height:width===390?844:900}});
+      await page.route("**/*.mp4",route=>route.abort("failed"));
+      await open(page,"/ja");
+      await page.waitForFunction(()=>!document.querySelector(".toggle-film"));
+      assert.match(await page.locator(".cinema").evaluate(e=>getComputedStyle(e).backgroundImage),/webp/);
+      await page.locator(".film-title a").click();
+      await page.waitForURL(base+"/ja/creations");
+      await page.close();
+    });
+  }
+  for(const lang of ["ja","en"]){
+    await check("no script navigation "+lang,async()=>{
+      const page=await browser.newPage({javaScriptEnabled:false,viewport:{width:1440,height:900}});
+      const res=await page.goto(base+"/"+lang);
+      assert.equal(res.status(),200);
+      await page.locator(".film-title .line-link").click();
+      await page.waitForURL(base+"/"+lang+"/creations");
+      assert.equal(await page.locator(".work-list li").count(),6);
+      await page.close();
+    });
+    await check("200 percent reflow "+lang,async()=>{
+      // Halve the CSS viewport and double device scale. Preserve the original
+      // 1440 x 900 backing surface, equivalent to browser zoom for layout.
+      const page=await browser.newPage({viewport:{width:720,height:450},deviceScaleFactor:2,reducedMotion:"reduce"});
+      const measures=[];
+      for (const suffix of ["","/creations","/services","/about","/contact"]) {
+        const path="/"+lang+suffix;
+        await open(page,path);
+        await verifyLayout(page,path,720,measures);
+        const button=page.locator(".menu-toggle");
+        await button.focus();
+        await page.keyboard.press("Space");
+        await page.locator(".mobile-nav").waitFor();
+        await page.keyboard.press("Escape");
+        assert.equal(await page.locator(".menu-toggle:focus").count(),1);
+      }
+      await view(page,lang+"-double",true,false);
+      await page.close();
+    });
+    await check("home links, fragments and keyboard "+lang,async()=>{
+      const page=await browser.newPage({viewport:{width:1440,height:900},reducedMotion:"reduce"});
+      observe(page);
+      await open(page,"/"+lang);
+      await page.locator(".down").focus();
+      await page.keyboard.press("Enter");
+      await page.waitForURL(base+"/"+lang+"#selected");
+      await page.locator(".home-services .task-links a").nth(1).click();
+      await page.waitForURL(base+"/"+lang+"/services#mobile");
+      await page.waitForFunction(()=>document.querySelector("#mobile")?.getBoundingClientRect().top<innerHeight);
+      const alt=lang==="en"?"ja":"en";
+      await page.locator(".site-header .language-switch a:not([aria-current])").click();
+      await page.waitForURL(base+"/"+alt+"/services#mobile");
+      await open(page,"/"+lang);
+      await page.locator(".home-guide .line-link").click();
+      await page.waitForURL(base+"/"+lang+"/about");
+      await open(page,"/"+lang);
+      await page.locator(".sheet-link").click();
+      await page.waitForURL(base+"/"+lang+"/contact");
+      await page.close();
+    });
+  }
+}
+
 try {
   await check("public static HTML, RSC and client chunks",checkPublicBuild);
   await check("reference captures",references);
   for(const [w,h] of widths)await layouts(w,h);
   for(const lang of ["ja","en"]) for(const mobile of [false,true]) await journeys(lang,mobile);
   for(const mobile of [false,true]) await checkFilm(mobile);
+  await resilience();
   await reviewRedirects();
   await boundaries();
   await check("submission disabled on isolated server",async()=>{

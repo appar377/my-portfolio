@@ -82,8 +82,9 @@ svg { flex-shrink: 0; stroke-width: 1.8; }
   position: absolute; content: ""; left: 0; bottom: 0; width: 100%; height: 2px;
   background: var(--stroke); transition: transform .45s var(--ease); transform-origin: left;
 }
+.line-link::before { width:calc(100% - .16em); }
 .line-link::after {
-  left: auto; right: .19em; bottom: 1px; width: .36em; height: .36em; min-width: 6px; min-height: 6px;
+  left: auto; right: 0; bottom: 1px; width: .36em; height: .36em; min-width: 6px; min-height: 6px;
   border-radius: 50%; transform: translate(0,50%);
 }
 .line-link svg, .back-link svg, .task-links svg, .work-list svg, .next-work svg, .sheet-link svg {
@@ -125,7 +126,7 @@ svg { flex-shrink: 0; stroke-width: 1.8; }
 .language-switch a:first-child::after { content: "/"; margin: 0 .24em; opacity: .8; }
 .language-switch a[aria-current] { font-weight: 730; }
 .language-switch a:not([aria-current]):hover { text-decoration: underline; text-underline-offset: .32em; }
-.menu-toggle,.mobile-nav { display: none; }
+.menu-toggle,.mobile-nav,.narrow-break { display: none; }
 .pointer { pointer-events:none; position:fixed; left:0; top:0; z-index:32; }
 .pointer::before {
   content:""; position:absolute; left:-3px; top:-3px; width:7px; height:7px; border-radius:50%;
@@ -525,13 +526,13 @@ main { overflow: clip; }
   .film-title { width:100%; }
   .wide-break { display:none; }
   .narrow-break { display:block; }
-  .prologue .film-tools { bottom:max(2.9vw,calc(var(--stage) - 100svh + 12px)); }
-  .studio-name { font-size:clamp(.8rem,3.43vw,1.2rem); letter-spacing:.18em; }
-  .film h1 { font-size:9.72vw; line-height:1.39; margin:.43em 0 .455em -.04em; letter-spacing:.079em; }
+  .prologue .film-tools { bottom:max(4.4vw,calc(var(--stage) - 100svh + 12px)); }
+  .studio-name { font-size:clamp(.8rem,3.54vw,1.2rem); letter-spacing:.203em; }
+  .film h1 { margin-right:-1.3vw; font-size:9.72vw; line-height:1.39; margin:.43em 0 .455em -.04em; letter-spacing:.070em; }
   html[lang=en] .film h1 { font-size:9.1vw; margin:.58em 0; line-height:1.16; }
   .film-deck { font-size:clamp(.81rem,3.94vw,1.35rem); letter-spacing:.002em; margin:0; line-height:1.57; max-width:22em; }
   html[lang=en] .film-deck { line-height:1.54; }
-  .film-title .line-link { margin:1.49em 0 0; font-size:clamp(1rem,4.1vw,1.37rem); }
+  .film-title .line-link { margin:1.42em 0 0; font-size:clamp(1rem,4.1vw,1.37rem); }
   .film-tools { bottom:2.35vw; right:calc(var(--margin) - 9px); left:var(--margin); }
   .film-tools .down { display:none; }
   .film-control { gap:1rem; margin-left:auto; }
@@ -551,7 +552,7 @@ main { overflow: clip; }
 }
 @media (max-width:700px) {
   :root { --margin:7.1vw; --title:clamp(2rem,8.55vw,3.5rem); --sub:clamp(1.05rem,4.25vw,1.3rem); }
-  .film-content { width:83%; }
+  .film-content { width:83.65%; }
   .header-inner { width:84.5%; }
   .header-controls { gap:5vw; }
   .language-switch { font-size:clamp(.96rem,3.75vw,1.15rem); }
@@ -643,7 +644,7 @@ main { overflow: clip; }
 .film-tools:focus-within { opacity:1; }
 .film-title:focus-within h1 > span { filter:none;transform:none; }
 .prologue[data-entered="true"] .film-title:not(:focus-within) { pointer-events:none; }
-.film-deck,.film-title .line-link { transition: text-shadow .35s; }
+
 .prologue .film-deck { text-shadow:0 0 12px #02142c; }
 @media (min-width: 961px) {
   .film h1 > span:first-child { letter-spacing:.084em; }
@@ -655,7 +656,7 @@ main { overflow: clip; }
 @media (min-width: 371px) and (max-width:534px) {
   :root { --stage:max(100svh,202.5vw,calc(105.4vw + 397px)); }
   .film-content { padding-top:calc(var(--header) + 7.62vw); }
-  .film-title { padding-left:.35vw; }
+  .film-title { padding-left:.55vw; }
 }
 @media (max-width:700px) {
   .filters button { letter-spacing:0; }
@@ -667,4 +668,33 @@ main { overflow: clip; }
 }
 @media (min-width:535px) and (max-width:960px) and (prefers-reduced-motion: reduce) {
   .cinema { mask-image:linear-gradient(90deg,transparent,#000 17%),linear-gradient(transparent,#000 16%,#000 90%,transparent); mask-composite:intersect; }
+}
+
+/* Choose a legible minimum size without breaking short editorial lines. */
+.film-title .line-link:focus-visible { background:var(--night); }
+.prologue[data-paused="true"] .film::after { opacity:1; background:linear-gradient(transparent 86%,#092144); }
+.prologue[data-paused="true"] .film-title { transform:none; opacity:1; }
+.prisms { mix-blend-mode:darken; }
+@media (min-width: 1121px) {
+  .film-deck { font-size:clamp(1rem,1.367vw,1.55rem); }
+}
+@media (max-width: 1120px) and (min-width: 961px) {
+  .film-deck { font-size:clamp(.92rem,1.37vw,1rem); }
+}
+@media (max-width: 960px) {
+  .hamburger { width:clamp(29px,7.35vw,38px); height:clamp(15px,3.65vw,19px); }
+  .stage-list li { min-width:0; }
+}
+@media (min-width:701px) and (max-width:960px) and (orientation:landscape) {
+  .film-deck { font-size: .94rem; }
+  .wide-break { display:none; }
+}
+@media (min-width:535px) and (max-width:700px), (min-width:701px) and (max-width:960px) and (orientation:portrait) {
+  .film-title { max-width:610px; }
+  .film-content { padding-top:calc(var(--header) + 3vw); }
+  .film-deck { font-size:min(3.5vw,1.24rem); }
+  .film h1 { letter-spacing:.065em; }
+}
+@media (min-width: 1880px) {
+  .film-deck { max-width:31em; }
 }

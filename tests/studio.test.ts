@@ -41,7 +41,7 @@ test("product destinations and status are explicit in both languages", () => {
     "https://mame-no-komichi.vercel.app/", "https://yusukekitchen.com/",
   ]);
   for (const product of studioProducts) {
-    assert.ok(existsSync("public/images/studio/" + product.id + ".svg"));
+    assert.ok(existsSync("src/content/archive/images/studio/" + product.id + ".svg"));
     assert.ok(productNotice(product, "en"));
     assert.ok(productNotice(product, "ja"));
   }
