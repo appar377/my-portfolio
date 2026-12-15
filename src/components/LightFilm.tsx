@@ -22,6 +22,17 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
   const stopped = paused || blocked;
 
   useEffect(() => {
+    const player = film.current;
+    return () => {
+      // Drop the decoder and any pending byte range when leaving the home page.
+      if (!player?.getAttribute("src")) return;
+      player.pause();
+      player.removeAttribute("src");
+      player.load();
+    };
+  }, []);
+
+  useEffect(() => {
     const root = stage.current;
     const video = film.current;
     const ball = sapphire.current;
@@ -183,6 +194,10 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
           video.load();
           setFailed(false);
         }
+      } else if (video.getAttribute("src")) {
+        video.pause();
+        video.removeAttribute("src");
+        video.load();
       }
       playback();
     };

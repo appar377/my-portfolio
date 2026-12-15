@@ -98,7 +98,9 @@ export interface Passage {
 function opticalProgram(canvas: HTMLCanvasElement) {
   const gl = canvas.getContext("webgl2", {
     antialias: false, alpha: true, depth: false, stencil: false,
-    premultipliedAlpha: false, powerPreference: "low-power",
+    // A stationary scroll can hold a single frame for a long time. WebKit
+    // may discard the very first draw while compositing a previously hidden canvas.
+    preserveDrawingBuffer: true, premultipliedAlpha: false, powerPreference: "low-power",
   });
   if (!gl) return null;
   const program = gl.createProgram();
@@ -176,11 +178,11 @@ export function createPassage(surface: HTMLElement) {
         last = "";
         return;
       }
+      surface.hidden = false;
       prepare();
       const key = [w, h, p.x, p.y, p.scene, p.progress].join();
       if (last === key) return;
       last = key;
-      surface.hidden = false;
       surface.dataset.scene = String(p.scene);
       // The same camera drives the CSS fallback when WebGL is unavailable.
       surface.style.setProperty("--x", p.x + "px");

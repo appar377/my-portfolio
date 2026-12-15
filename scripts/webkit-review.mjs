@@ -30,7 +30,7 @@ async function still(page, tag) {
     const mean = sum / (strip.length / 3);
     const spread = Math.sqrt(squares / (strip.length / 3) - mean ** 2);
     console.log("WEBKIT_WALL", tag, Math.round(mean), Math.round(spread));
-    assert.ok(spread > 5 && mean > 56, "Missing texture at " + tag);
+    if (!(spread > 5 && mean > 56)) report.errors.push([tag, "Missing optical texture"]);
   }
   if (process.env.REVIEW_IMAGES !== "1") return;
   const data = (await sharp(png).resize({ width: 900, withoutEnlargement: true })
@@ -69,9 +69,10 @@ async function test(width, height, lang) {
   page.on("domcontentloaded", () => stamp("DOM"));
   page.on("load", () => stamp("load"));
   const open = async (route) => {
-    const res = await page.goto(origin + home + route, { waitUntil: "load" });
+    const res = await page.goto(origin + home + route, { waitUntil: "domcontentloaded" });
     assert.equal(res.status(), 200);
     await page.waitForSelector("main h1");
+    await page.waitForLoadState("load");
     const metrics = await page.evaluate(async () => {
       await document.fonts.ready;
       await Promise.all([...document.images].map((img) => {
@@ -163,7 +164,8 @@ async function test(width, height, lang) {
     await page.waitForLoadState("load");
     log.checks.push("Back / locale #contact");
     await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.waitForFunction(() => !document.querySelector(".story[data-depth]"));
+    await page.waitForFunction(() => !document.querySelector(".story[data-depth]") &&
+      !document.querySelector("video")?.getAttribute("src"));
     log.checks.push("reduced");
     await open("/creations");
     await page.waitForSelector(".filters button:last-child");

@@ -2,21 +2,8 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useSyncExternalStore } from "react";
+import { useEffect, useState } from "react";
 import type { Locale } from "@/i18n/routing";
-
-// A filter or hash can change without the pathname changing. During Back
-// or Forward the router can also remount a language switch after popstate.
-function subscribe(sync: () => void) {
-  const events = ["pageshow", "hashchange", "popstate", "filterchange"];
-  for (const event of events) window.addEventListener(event, sync);
-  return () => {
-    for (const event of events) window.removeEventListener(event, sync);
-  };
-}
-
-const suffix = () => window.location.search + window.location.hash;
-const initial = () => "";
 
 export default function SettingLang({
   locale,
@@ -27,15 +14,33 @@ export default function SettingLang({
 }) {
   const pathname = usePathname();
   const route = pathname.replace(/^\/(ja|en)(?=\/|$)/, "");
-  const query = useSyncExternalStore(subscribe, suffix, initial);
+  const [suffix, setSuffix] = useState("");
+  useEffect(() => {
+    function sync() {
+      setSuffix(location.search + location.hash);
+    }
+    // The router commits the new pathname before it updates the address bar.
+    // Read the fragment after that commit and again on history-only changes.
+    sync();
+    window.addEventListener("pageshow", sync);
+    window.addEventListener("hashchange", sync);
+    window.addEventListener("popstate", sync);
+    window.addEventListener("filterchange", sync);
+    return () => {
+      window.removeEventListener("pageshow", sync);
+      window.removeEventListener("hashchange", sync);
+      window.removeEventListener("popstate", sync);
+      window.removeEventListener("filterchange", sync);
+    };
+  }, [pathname]);
   return (
     <nav className="language-switch" aria-label={locale === "ja" ? "表示言語" : "Language"}>
       {(["ja", "en"] as const).map((language) => (
         <Link
-          key={language}
-          href={`/${language}${route}${query}`}
-          onClick={onNavigate}
           prefetch={false}
+          key={language}
+          href={`/${language}${route}${suffix}`}
+          onClick={onNavigate}
           hrefLang={language}
           lang={language}
           aria-current={locale === language ? "page" : undefined}
