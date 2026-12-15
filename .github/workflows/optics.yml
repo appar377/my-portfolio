@@ -118,7 +118,7 @@ jobs:
           /usr/bin/pyftsubset /tmp/en.ttf --unicodes="U+0020-007E,U+00A0-00FF,U+2010-203A" --flavor=woff2 --output-file=output/manrope.woff2 --layout-features='*'
           node --input-type=module -e 'import emit from "./optics/emit.mjs";emit("output/noto-jp.woff2");emit("output/manrope.woff2");'
 
-  webkit26:
+  webkit57:
     if: contains(github.event.head_commit.message, '[webkit26]')
     runs-on: ubuntu-24.04
     timeout-minutes: 22
@@ -126,13 +126,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-          sparse-checkout: optics/compat.mjs
-          sparse-checkout-cone-mode: false
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          persist-credentials: false
-          ref: d158265202323966c1f023954bc94ca700c5b1e2
-          path: web-app
+          ref: 34a7dd33aa460e29afb037d322dce56a1ef53886
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: "22"
@@ -140,10 +134,9 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq -o Acquire::Retries=3 fonts-noto-cjk gstreamer1.0-libav
-          npm install --ignore-scripts --no-package-lock --prefix "$RUNNER_TEMP/review" playwright-core@1.56.1 sharp@0.34.5
+          npm install --ignore-scripts --no-package-lock --prefix "$RUNNER_TEMP/review" playwright-core@1.57.0 sharp@0.34.5
           node "$RUNNER_TEMP/review/node_modules/playwright-core/cli.js" install --with-deps webkit
-      - name: Isolate reload across local WebKit media, navigation and history variants
-        working-directory: web-app
+      - name: Run the WebKit navigation and media checks
         env:
           REVIEW_IMAGES: "0"
         run: |
@@ -157,97 +150,63 @@ jobs:
             sleep 1
           done
           git rev-parse HEAD | tee webkit-source.txt
-          test "$(git rev-parse HEAD)" = d158265202323966c1f023954bc94ca700c5b1e2
-          node ../optics/compat.mjs
+          test "$(git rev-parse HEAD)" = 34a7dd33aa460e29afb037d322dce56a1ef53886
+          node -p 'require(process.env.RUNNER_TEMP+"/review/node_modules/playwright-core/browsers.json").browsers.find(b=>b.name==="webkit").revision'
+          node scripts/webkit-review.mjs
       - name: Store WebKit review
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: optics-compat-d1582652-${{ github.sha }}
+          name: webkit-1.57.0-34a7dd33-${{ github.sha }}
           path: |
-            web-app/webkit-review/
-            web-app/webkit-source.txt
+            webkit-review/
+            webkit-source.txt
           if-no-files-found: warn
           retention-days: 30
 
-  packages:
+
+  webkit58:
     if: contains(github.event.head_commit.message, '[webkit26]')
     runs-on: ubuntu-24.04
-    timeout-minutes: 7
+    timeout-minutes: 22
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-          ref: d158265202323966c1f023954bc94ca700c5b1e2
+          ref: 34a7dd33aa460e29afb037d322dce56a1ef53886
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: "22"
-      - name: Review production dependencies and current 15.5 patches
+      - name: Install the WebKit runner and media libraries
         run: |
-          test "$(git rev-parse HEAD)" = d158265202323966c1f023954bc94ca700c5b1e2
-          node -v
-          npm -v
-          npm view next@15.5 version --json > "$RUNNER_TEMP/core.json"
-          npm view eslint-config-next@15.5 version --json > "$RUNNER_TEMP/linter.json"
-          npm view nodemailer@7 version --json > "$RUNNER_TEMP/mail.json"
-          node --input-type=module <<'NODE'
-          import { readFileSync } from 'node:fs';
-          for(const name of ["core","linter","mail"]){
-            const versions=JSON.parse(readFileSync(process.env.RUNNER_TEMP+"/"+name+".json","utf8"));
-            console.log("PACKAGE",name,JSON.stringify(versions.slice(-4)));
-          }
-          NODE
-          for part in prod all; do
-            opt=""
-            if [ "$part" = "prod" ]; then opt="--omit=dev"; fi
-            npm audit --json $opt > "$RUNNER_TEMP/$part.json" || test "$?" = "1"
-            node --input-type=module - "$part" <<'NODE'
-          import { readFileSync } from 'node:fs';
-          const part=process.argv[2];
-          const {vulnerabilities,metadata}=JSON.parse(readFileSync(process.env.RUNNER_TEMP+"/"+part+".json","utf8"));
-          console.log("DEPS_TOTAL",part,JSON.stringify(metadata.vulnerabilities));
-          for(const [name,v] of Object.entries(vulnerabilities)){
-            const fixes=v.fixAvailable;
-            console.log("DEPS_CHECK",part,name,v.severity,v.isDirect?"direct":"nested",JSON.stringify(fixes),v.nodes?.[0]);
-          }
-          NODE
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq -o Acquire::Retries=3 fonts-noto-cjk gstreamer1.0-libav
+          npm install --ignore-scripts --no-package-lock --prefix "$RUNNER_TEMP/review" playwright-core@1.58.2 sharp@0.34.5
+          node "$RUNNER_TEMP/review/node_modules/playwright-core/cli.js" install --with-deps webkit
+      - name: Run the WebKit navigation and media checks
+        env:
+          REVIEW_IMAGES: "0"
+        run: |
+          npm ci
+          npm run build
+          npm start -- --hostname localhost --port 3077 > "$RUNNER_TEMP/server.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for attempt in {1..25}; do
+            if curl -fsS http://localhost:3077/ja -o /dev/null; then break; fi
+            sleep 1
           done
-          cp package-lock.json "$RUNNER_TEMP/original.json"
-          target=$(node -e 'const core=require(process.env.RUNNER_TEMP+"/core.json"); const linter=require(process.env.RUNNER_TEMP+"/linter.json");console.log(core.filter(n=>/^15[.]5[.][0-9]+$/.test(n)&&linter.includes(n)).sort((a,b)=>parseInt(a.split(".").pop())-parseInt(b.split(".").pop())).pop())')
-          echo "PACKAGE testing $target"
-          [[ "$target" =~ ^15\.5\.[0-9]+$ ]]
-          npm install --package-lock-only --save-exact --ignore-scripts --no-audit --no-fund "next@$target" "eslint-config-next@$target"
-          npm update --package-lock-only --ignore-scripts --no-fund --no-audit cross-spawn postcss-selector-parser minimatch
-          node --input-type=module <<'NODE'
-          import { readFileSync } from "node:fs";
-          import { createHash } from "node:crypto";
-          const before=JSON.parse(readFileSync(process.env.RUNNER_TEMP+"/original.json","utf8")).packages;
-          const after=JSON.parse(readFileSync("package-lock.json","utf8")).packages;
-          for (const n of new Set([...Object.keys(before),...Object.keys(after)])){
-            if(JSON.stringify(before[n])===JSON.stringify(after[n]))continue;
-            console.log("PACKAGE_CHANGE",n,before[n]?.version,after[n]?.version);
-            if(after[n]?.resolved&&!after[n].resolved.startsWith("https://registry.npmjs.org/"))throw Error("Unexpected package registry");
-          }
-          for(const file of ["package.json","package-lock.json"]){
-            const data=readFileSync(file);
-            const encoded=data.toString("base64");
-            const digest=createHash("sha1").update("blob "+data.length+"\0").update(data).digest("hex");
-            console.log("ASSET",file,encoded.length,digest);
-            for(let i=0;i<encoded.length;i+=3800)console.log("BLOCK",file,i,encoded.slice(i,i+3800));
-          }
-          NODE
-          for part in prod all; do
-            opt=""
-            if [ "$part" = "prod" ]; then opt="--omit=dev"; fi
-            npm audit --json $opt > "$RUNNER_TEMP/$part.json" || test "$?" = "1"
-            node --input-type=module - "$part" <<'NODE'
-          import { readFileSync } from 'node:fs';
-          const part=process.argv[2];
-          const {vulnerabilities,metadata}=JSON.parse(readFileSync(process.env.RUNNER_TEMP+"/"+part+".json","utf8"));
-          console.log("PATCHED_TOTAL",part,JSON.stringify(metadata.vulnerabilities));
-          for(const [name,v] of Object.entries(vulnerabilities)){
-            const fixes=v.fixAvailable;
-            console.log("PATCHED_CHECK",part,name,v.severity,v.isDirect?"direct":"nested",JSON.stringify(fixes),v.nodes?.[0]);
-          }
-          NODE
-          done
+          git rev-parse HEAD | tee webkit-source.txt
+          test "$(git rev-parse HEAD)" = 34a7dd33aa460e29afb037d322dce56a1ef53886
+          node -p 'require(process.env.RUNNER_TEMP+"/review/node_modules/playwright-core/browsers.json").browsers.find(b=>b.name==="webkit").revision'
+          node scripts/webkit-review.mjs
+      - name: Store WebKit review
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: webkit-1.58.2-34a7dd33-${{ github.sha }}
+          path: |
+            webkit-review/
+            webkit-source.txt
+          if-no-files-found: warn
+          retention-days: 30
