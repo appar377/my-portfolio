@@ -219,8 +219,8 @@ struct Film {
             // The foreground rail is a shallow diagonal arc. Keep it and
             // the lower return in front, including their shallow depth of field.
             float front=mobile?smooth((x+.94f*y-1156.f)/65.f):
-                smooth((x+.93f*y-1780.f)/94.f);
-            const float foot=smooth((yy-.575f)/.16f);
+                smooth((x+.99f*y-1892.f)/64.f);
+            const float foot=smooth((yy-.652f)/.105f);
             mask[i]=alpha*(1-front)*(1-foot);
             emptyStage[i]=rgb(mix(toV(plate[i]),fill,mask[i]));
         }
@@ -235,7 +235,8 @@ struct Film {
     V illumination(float s,float t) const {
         if(!mobile||s<467)return samplePlate(s,t);
         const float dy=(t-699)/208,dx=(s-338+40*dy)/205;
-        float px=1100+dx*316-30*dy, py=445+dy*340;
+        float px=clamp(1100+dx*316-30*dy,0.f,float(refWidth-2));
+        float py=clamp(445+dy*340,0.f,float(reflection.size()/refWidth-2));
         int x=int(px),y=int(py);
         auto at=[&](int i, int j){return toV(reflection[j*refWidth+i]);};
         V ext=mix(mix(at(x,y),at(x+1,y),px-x),mix(at(x,y+1),at(x+1,y+1),px-x),py-y);
@@ -293,11 +294,17 @@ struct Film {
                 pixels[index]=rgb(clear);
                 continue;
             }
-            float trail=1-smooth(((y-(mobile?699.f:445.f))/(mobile?208.f:340.f)-.575f)/.16f);
+            float trail=1-smooth(((y-(mobile?699.f:445.f))/(mobile?208.f:340.f)-.652f)/.105f);
             float fore=mobile?smooth((x+.94f*y-1156.f)/65.f):
-                smooth((x+.93f*y-1780.f)/94.f);
+                smooth((x+.99f*y-1892.f)/64.f);
             const float dx=hit.s-x-.5f,dy=hit.t-y-.5f;
             V col=illumination(hit.s,hit.t);
+            // Interpolate the glints inside the moving material rather
+            // than leaving their original, stationary silhouette behind.
+            if(hit.s>0 && hit.t>0 && hit.s<w && hit.t<h){
+                int k=int(hit.s)+int(hit.t)*w;
+                col=glare(col,V{.03f,.1f,.22f}*(.22f*mask[k]*power));
+            }
             float edge=powf(1-hit.n.z,3.5f);
             V pos={x+.5f,y+.5f,hit.depth};
             V l=(frame.light-pos).unit();
