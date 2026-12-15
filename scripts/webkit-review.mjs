@@ -44,10 +44,11 @@ async function still(page, tag) {
 async function test(width, height, lang) {
   const phone = width < 700;
   const tag = "webkit-" + width + "-" + lang;
-  const page = await browser.newPage({
+  const settings = {
     viewport: { width, height }, locale: lang, deviceScaleFactor: 1,
     isMobile: phone, hasTouch: phone, reducedMotion: "no-preference",
-  });
+  };
+  const page = await browser.newPage(settings);
   const home = "/" + lang;
   const log = { tag, scenes: [], checks: [] };
   report.flows.push(log);
@@ -74,7 +75,7 @@ async function test(width, height, lang) {
   page.on("framenavigated", (f) => { if (f === page.mainFrame()) stamp("commit"); });
   page.on("domcontentloaded", () => stamp("DOM"));
   page.on("load", () => stamp("load"));
-  const open = async (route) => {
+  const open = async (route, page) => {
     const res = await page.goto(origin + home + route, { waitUntil: "domcontentloaded" });
     assert.equal(res.status(), 200);
     await page.waitForSelector("main h1");
@@ -92,7 +93,7 @@ async function test(width, height, lang) {
   };
   const tap = (selector) => phone ? page.locator(selector).tap() : page.locator(selector).click();
   try {
-    await open("");
+    await open("", page);
     await page.waitForSelector(".story[data-depth]");
     await page.waitForFunction(() => document.querySelector("video").currentTime > .06 ||
       document.querySelector(".prologue").dataset.fallback === "true");
@@ -185,7 +186,7 @@ async function test(width, height, lang) {
     await page.waitForURL(origin + home + "/creations");
     await page.waitForFunction((value) => document.documentElement.lang === value, lang);
     log.checks.push("directory navigation");
-    await open("/creations");
+
     await page.waitForSelector(".filters button:last-child");
     await tap(".filters button:last-child");
     await page.waitForFunction(() => document.querySelectorAll(".work-list a").length === 1);
@@ -193,9 +194,15 @@ async function test(width, height, lang) {
     await page.waitForURL(origin + home + "/creations/web-card-game");
     await page.waitForSelector(".case-page");
     log.checks.push("filter / card game");
-    for (const path of ["/about", "/services", "/contact", "/creations/business-web-mobile",
-      "/creations/workflow-automation", "/creations/investment-information", "/creations/recruitment-matching",
-      "/creations/messaging-automation", "/creations/web-card-game"]) await open(path);
+    await page.goBack();
+    await page.waitForURL((url) => url.pathname === home + "/creations");
+    await page.waitForFunction(() => document.querySelectorAll(".work-list a").length === 1);
+    log.checks.push("Back to filtered list");
+    const mark = Date.now();
+    await page.reload({ waitUntil: "commit", timeout: 35000 });
+    await page.waitForSelector(".filters");
+    await page.waitForFunction(() => document.querySelectorAll(".work-list a").length === 1);
+    log.checks.push(["reload filter", Date.now() - mark]);
   } catch (error) {
     stamp("failed");
     console.log("WEBKIT_NAV", tag, JSON.stringify(timeline.slice(-14)));
@@ -206,9 +213,70 @@ async function test(width, height, lang) {
     console.log("WEBKIT", JSON.stringify(log));
     await page.close();
   }
+  // Exercise direct server entry separately from the JS router.
+  const direct = await browser.newPage({ ...settings, reducedMotion: "reduce" });
+  direct.setDefaultTimeout(15000);
+  direct.on("pageerror", (e) => report.errors.push([tag, e.message.slice(0, 140)]));
+  direct.on("request", (req) => {
+    if (req.method() !== "GET" || new URL(req.url()).origin !== origin)
+      report.errors.push([tag, "unexpected request", req.method(), req.resourceType()]);
+  });
+  try {
+    for (const path of ["/creations", "/about", "/services", "/contact", "/creations/business-web-mobile",
+      "/creations/workflow-automation", "/creations/investment-information", "/creations/recruitment-matching",
+      "/creations/messaging-automation", "/creations/web-card-game"]) await open(path, direct);
+  } catch (error) {
+    report.errors.push([tag, "direct entry", error.message.slice(0, 400)]);
+  } finally {
+    await direct.close();
+  }
+}
+
+// Check a bare HTML fixture before exercising the app, for platform diagnostics.
+async function probe(media, gl) {
+  const page = await browser.newPage({ reducedMotion: "reduce" });
+  const start = Date.now();
+  const tag = [media, gl];
+  try {
+    await page.route(origin + "/plain.html", (route) => route.fulfill({
+      status: 200, contentType: "text/html", body: "<!doctype html><title>test</title><body></body>",
+    }));
+    await page.goto(origin + "/plain.html");
+    await page.unroute(origin + "/plain.html");
+    await page.evaluate(async ([media, gl]) => {
+      if (gl) {
+        const c = document.createElement("canvas");
+        document.body.append(c);
+        const context = c.getContext("webgl2", { preserveDrawingBuffer: true });
+        context?.clearColor(0, .25, .5, 1);
+        context?.clear(context.COLOR_BUFFER_BIT);
+      }
+      if (media) {
+        const v = document.createElement("video");
+        v.playsInline = true;
+        v.muted = true;
+        v.loop = true;
+        document.body.append(v);
+        v.src = "/optics/tall.mp4";
+        await v.play();
+        await new Promise(r => setTimeout(r, 550));
+        v.pause();
+        v.removeAttribute("src");
+        v.load();
+        v.remove();
+      }
+    }, tag);
+    const t = Date.now();
+    await page.goto(origin + "/ja/creations", { waitUntil: "domcontentloaded", timeout: 9000 });
+    console.log("WEBKIT_PROBE", tag, "ok", Date.now() - t);
+  } catch (error) {
+    console.log("WEBKIT_PROBE", tag, "failed", Date.now() - start, error.message.split("\n")[0]);
+  } finally { await page.close(); }
 }
 
 try {
+  if (process.env.REVIEW_IMAGES === "1")
+    for (const pair of [[false, false], [false, true], [true, false], [true, true]]) await probe(...pair);
   for (const lang of ["ja", "en"]) for (const [w, h] of [[390, 844], [1440, 900]]) await test(w, h, lang);
 } finally {
   await browser.close();

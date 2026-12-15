@@ -1346,6 +1346,7 @@ async function storyTurns(width, height, lang) {
       await seek(t);
       poses.push(await pose());
       clocks.push(await page.locator("video").evaluate((el) => [+el.currentTime.toFixed(4), el.paused]));
+      if (capture && t < 11) await heroContrast(page, root + "/silk-" + t, width);
       if (capture && t > 0 && t < 11) await view(page, frame + t * 10, false, lang === "ja", 940);
     }
     assert.ok(poses[1][2] > poses[0][2] * 1.4, "No foreground pass");
@@ -1607,7 +1608,7 @@ try {
     toggles.length !== routes.length * 2 ||
     accessibility.length !== routes.length * 2 ||
     boundaries.length !== 78 ||
-    results.heroContrast.length !== 36 ||
+    results.heroContrast.length !== 52 ||
     external.length !== 1
   )
     process.exitCode = 1;
