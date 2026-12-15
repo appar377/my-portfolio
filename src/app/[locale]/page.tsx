@@ -9,8 +9,9 @@ import Products from "@/components/Products";
 import StudioSculpture from "@/components/StudioSculpture";
 import WorkProcess from "@/components/WorkProcess";
 
-const selected = displayWorkCases.filter((work) => work.copy.category_key === "commercial");
-const additional = displayWorkCases.filter((work) => work.copy.category_key !== "commercial");
+const featured = new Set(["business-web-mobile", "workflow-automation", "investment-information"]);
+const selected = displayWorkCases.filter((work) => featured.has(work.id));
+const additional = displayWorkCases.filter((work) => !featured.has(work.id));
 
 export default async function Home({ params }: LocalePageProps) {
   const locale = await setPageLocale(params);
@@ -29,6 +30,7 @@ export default async function Home({ params }: LocalePageProps) {
               <Link className="button" href={`/${locale}/contact`}>{c.contact}<MoveRight aria-hidden="true" /></Link>
               <Link className="text-link" href="#work">{c.work}</Link>
             </div>
+            <small className="brief-notice">{c.status}</small>
           </div>
           <StudioSculpture locale={locale} />
         </div>
@@ -56,7 +58,7 @@ export default async function Home({ params }: LocalePageProps) {
           <h3>{ja ? "そのほかの開発経験" : "Other project experience"}</h3>
           {additional.map((entry) => (
             <Link key={entry.id} href={`/${locale}/creations/${entry.id}`}>
-              {entry.title[locale]}{entry.copy.category_key === "unpaid" ? <small>{ja ? "無償の依頼制作" : "Pro bono"}</small> : null}
+              {entry.title[locale]}
             </Link>
           ))}
         </div>

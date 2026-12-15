@@ -126,6 +126,7 @@ main:focus { outline: none; }
   padding-block: 1.55rem 3.6rem;
 }
 .hero-copy { position: relative; z-index: 1; }
+.brief-notice { display: block; margin-top: .85rem; }
 .hero-copy .kicker { color: var(--mint); margin-bottom: clamp(1rem, 2vw, 1.8rem); }
 .hero h1 { font-size: clamp(2.2rem, 3.92vw, 3.6rem); line-height: 1.39; letter-spacing: -.047em; margin-left: -.05em; text-wrap: initial; }
 .hero h1 em { color: var(--mint); font-style: normal; }
@@ -316,7 +317,7 @@ ul.tags { display: flex; flex-wrap: wrap; gap: .5rem; padding: 0; margin-top: .6
   .header-inner { height: 72px; gap: .75rem; }
   .header-controls { gap: 1.2rem; }
   .desktop-nav { display: none; }
-  .menu-toggle { display: grid; place-items: center; width: 44px; height: 44px; margin-right: -.45rem; }
+  .menu-toggle { display: grid; place-items: center; width: 44px; height: 44px; margin-right: 0; }
   .menu-toggle svg { width: 25px; height: 25px; }
   .mobile-nav {
     display: block;

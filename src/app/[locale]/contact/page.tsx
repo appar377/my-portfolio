@@ -28,7 +28,7 @@ export default async function Contact({ params }: LocalePageProps) {
       <PageIntro eyebrow="Abocado / Enquiries" {...copy[locale]} />
       <section className="pending">
         <h2>{ja ? "お問い合わせは受付準備中です" : "Online enquiries are not open yet"}</h2>
-        <p>{ja ? "このページからメッセージは送信できません。窓口が決まり次第、こちらでご案内します。" : "You cannot send a message from this page. Contact details will appear here when available."}</p>
+        <p>{ja ? "相談メモはコピーとダウンロード専用です。このページから送信はできません。" : "You can only copy or download this template. You cannot send a message from this page."}</p>
       </section>
       <EnquiryMemo locale={locale} />
       <Link className="text-link" href={`/${locale}/services`}>{ja ? "依頼できることを確認する" : "Explore our services"}</Link>

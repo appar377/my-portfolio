@@ -12,6 +12,7 @@ const products = ["mame-no-komichi", "yusuke-kitchen", "experience-journal", "ab
 const suffixes = ["", "/services", "/creations", "/about", "/blog", "/contact", "/apps",
   ...work.map(id => "/creations/" + id), ...products.map(id => "/apps/" + id)];
 const routes = ["ja", "en"].flatMap(language => suffixes.map(suffix => "/" + language + suffix));
+const terms = /[無有]償|[無有]報酬|[無有]給|ボランティア|プロボノ|pro[\s-]*bono|\b(?:un)?paid\b|free of charge|uncompensated/i;
 const widths = [[1440, 960], [390, 844], [375, 812], [768, 1024]];
 const results = {
   sha: process.env.GITHUB_SHA, browser: "", layouts: [], boundaries: [], toggles: [], operations: [],
@@ -80,7 +81,27 @@ function emit(name, bytes) {
   }
 }
 
+async function checkCopy(page, path) {
+  const content = await page.evaluate(() => {
+    const text = [...document.querySelectorAll("header.site-header,main,.site-footer")].map(el => el.textContent);
+    const descriptions = [...document.querySelectorAll("[aria-label],[title],[alt],meta[name='description']")]
+      .flatMap(el => ["aria-label","title","alt","content"].map(name => el.getAttribute(name)));
+    return [document.title, ...text, ...descriptions].join(" ");
+  });
+  assert.ok(!terms.test(content), "Review the case wording on " + path);
+  const ja = path.startsWith("/ja");
+  if (/^\/(ja|en)(\/creations)?$/.test(path)) {
+    const card = page.locator('main a[href$="/creations/web-card-game"]');
+    assert.match(await card.innerText(), ja ? /Webカードゲーム/ : /Web-based card game/);
+  }
+  if (path.endsWith("/creations/web-card-game")) {
+    assert.match(content, ja ? /ブラウザゲーム開発/ : /Browser game development/);
+    assert.match(content, ja ? /仕様.*サーバー.*リアルタイム通信.*ユーザーテスト/ : /requirements.*server.*real time.*user testing/i);
+  }
+}
+
 async function verifyLayout(page, path, width, bucket) {
+  await checkCopy(page, path);
   const measurement = await page.evaluate(() => {
     const root = document.documentElement;
     const headings = [...document.querySelectorAll("main h1")];
@@ -150,7 +171,7 @@ async function compare(width) {
       </style><section><span>現在の本番</span><img src="data:image/jpeg;base64,${before}"></section>
       <section><span>Abocado スタジオ案</span><img src="data:image/jpeg;base64,${after}"></section></html>`);
     await page.evaluate(() => Promise.all([...document.images].map(img => img.decode())));
-    await shot(page, "comparison-" + width + ".jpg", true, width===390);
+    await shot(page, "comparison-" + width + ".jpg", true, true);
   } finally {
     await page.close();
   }
@@ -175,9 +196,9 @@ async function layoutPass(width, height) {
             await shot(page, tag + "-full-" + width + ".jpg", true);
             if (tag==="ja") await compare(width);
           }
-          if (["/ja/creations","/ja/creations/business-web-mobile","/ja/contact","/ja/apps","/ja/services","/ja/about","/ja/apps/yusuke-kitchen","/en/contact","/en/apps/experience-journal"].includes(path)) {
+          if (["/ja/creations/web-card-game","/en/creations/web-card-game","/en/creations","/ja/creations","/ja/creations/business-web-mobile","/ja/contact","/ja/apps","/ja/services","/ja/about","/ja/apps/yusuke-kitchen","/en/contact","/en/apps/experience-journal"].includes(path)) {
             const name = path.slice(1).replaceAll("/", "-") + "-" + width + ".jpg";
-            await shot(page, name, true, width === 390 && ["/ja/contact","/ja/creations/business-web-mobile"].includes(path));
+            await shot(page, name, true, width === 390 && ["/ja/contact","/ja/creations/web-card-game","/en/creations/web-card-game","/ja/creations/business-web-mobile"].includes(path));
           }
           await audit(page, path, width);
           const next = (path.startsWith("/ja") ? "/en" : "/ja") + path.slice(3);
@@ -290,11 +311,25 @@ async function operations(lang, mobile) {
         assert.equal(await button.getAttribute("aria-pressed"),"true");
         assert.equal(await page.locator(".filters button[aria-pressed=true]").count(),1);
         assert.match(await page.locator(".result-count").innerText(),new RegExp(String(count)));
+        assert.ok(!terms.test(await page.locator("main").textContent()));
+        if (index === 4) {
+          await checkCopy(page,home+"/creations");
+          assert.match(await page.locator(".work-card .field").innerText(),
+            lang === "ja" ? /ブラウザゲーム開発/ : /Browser game development/);
+          await ready(page);
+          await shot(page, lang + "-game-filter-" + width + ".jpg", true, mobile);
+        }
       }
       await page.locator(".filters button").nth(4).focus();
       await page.keyboard.press("Space");
       await page.waitForSelector('.filters button:nth-child(5)[aria-pressed="true"]');
       assert.equal(await page.locator(".work-card").count(),1);
+      await go(".work-card-link", "/creations/web-card-game");
+      await press(page.locator(".disclosure summary"));
+      await page.locator(".disclosure[open]").waitFor();
+      await checkCopy(page, home+"/creations/web-card-game");
+      await page.goBack();
+      await page.waitForURL(base + home + "/creations");
     });
     for (const key of ["web","mobile","automation"]) {
       await check(name("service " + key), async () => {
@@ -310,9 +345,11 @@ async function operations(lang, mobile) {
     }
     await check(name("CTA, copy and download"), async () => {
       await open(page,home);
+      assert.match(await page.locator(".brief-notice").innerText(), lang === "ja" ? /コピー・保存専用.*送信はできません/ : /Copy or download only.*No online submission/);
       await go(".hero .button","/contact");
       assert.equal(await page.locator("form,input,textarea").count(),0);
       assert.match(await page.locator(".pending").innerText(),/受付準備中|not open yet/);
+      assert.match(await page.locator(".pending").innerText(), lang==="ja" ? /コピーとダウンロード専用.*送信はできません/ : /only copy or download.*cannot send/);
       await press(page.locator(".enquiry-memo button"));
       await page.waitForFunction(() => document.querySelector(".copy-feedback").innerText.trim().length>0);
       const text = await page.evaluate(() => navigator.clipboard.readText());
@@ -413,7 +450,8 @@ async function externalReview() {
       await link.click();
       const tab = await pending;
       try {
-        await tab.waitForLoadState("domcontentloaded",{timeout:18000});
+        await tab.waitForURL(url => url.host === new URL(target).host, {waitUntil:"domcontentloaded",timeout:18000});
+        await tab.waitForFunction(() => document.title.trim().length > 0, null, {timeout:12000});
         const text = await tab.title();
         const url = new URL(tab.url());
         results.external.push({target, title:text, url:url.origin+url.pathname});

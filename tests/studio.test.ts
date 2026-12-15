@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { caseStudies, caseFor } from "../src/content/case-studies.ts";
 import { studioProducts, appUsageLinks, productNotice } from "../src/content/apps.ts";
 import { workCases } from "../src/content/work.ts";
+import { careerItems } from "../src/content/career.ts";
 import { services, quality, stages } from "../src/content/studio.ts";
 import { contactFormEnabled } from "../src/config/contact.ts";
 import { navigationItems } from "../src/content/navigation.ts";
@@ -11,8 +12,15 @@ import { navigationItems } from "../src/content/navigation.ts";
 test("six existing work routes and kinds remain separate from studio products", () => {
   assert.deepEqual(caseStudies.map((study) => study.id), workCases.map((work) => work.id));
   assert.equal(caseStudies.length, 6);
-  assert.match(caseFor("web-card-game").field.ja, /無償/);
-  assert.match(caseFor("web-card-game").field.en, /pro bono/i);
+  const game = caseFor("web-card-game");
+  assert.equal(game.field.ja, "ブラウザゲーム開発");
+  assert.equal(game.field.en, "Browser game development");
+  assert.match(game.responsibility.ja, /仕様.*設計・実装.*サーバー/);
+  assert.match(game.responsibility.en, /requirements.*interface.*server/);
+  assert.match(game.result.ja, /リアルタイム通信.*ユーザーテスト/);
+  assert.match(game.result.en, /real time.*user testing/i);
+  const copy = JSON.stringify([caseStudies, careerItems, workCases]);
+  assert.doesNotMatch(copy, /[有無]償|[有無]報酬|[有無]給|pro[\s-]*bono|\b(?:un)?paid\b|free of charge/i);
   for (const entry of caseStudies) {
     assert.ok(existsSync("public/images/atelier/" + entry.photo + ".webp"));
     for (const text of [entry.challenge, entry.responsibility, entry.result, entry.field]) {
@@ -57,5 +65,7 @@ test("enquiry template cannot submit or send personal data", () => {
     .map((file) => readFileSync(file, "utf8")).join("\n");
   assert.match(source, /受付準備中/);
   assert.match(source, /not open yet/);
+  assert.match(source, /コピーとダウンロード専用.*送信はできません/);
+  assert.match(source, /only copy or download.*cannot send/);
   assert.doesNotMatch(source, /<form|<input|<textarea|fetch\(|mailto:|localStorage|sessionStorage|sendBeacon|\/api\/contact/);
 });

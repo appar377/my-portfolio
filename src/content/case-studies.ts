@@ -101,14 +101,14 @@ export const caseStudies: CaseStudy[] = [
   {
     id: "web-card-game",
     photo: "card-game",
-    field: { ja: "無償の依頼制作", en: "Pro bono commission" },
+    field: { ja: "ブラウザゲーム開発", en: "Browser game development" },
     challenge: {
       ja: "ブラウザで遊べるカードゲームで、対戦中の変化をリアルタイムに画面へ反映したい。",
       en: "A browser card game needed to show changes to a match in real time.",
     },
     responsibility: {
-      ja: "無償の依頼制作です。仕様と操作方法を整理し、ゲーム画面とサーバーとの連携を担当しました。",
-      en: "This was a pro bono commission covering requirements, interaction design, game screens and server integration.",
+      ja: "ゲームの仕様と操作方法を決め、画面の設計・実装からサーバーとの連携までを担当しました。",
+      en: "We defined the game requirements and controls, designed and built the interface, and connected it to the server.",
     },
     result: {
       ja: "ゲームの状態管理とリアルタイム通信を実装し、ユーザーテストをもとに画面と動作を修正しました。",

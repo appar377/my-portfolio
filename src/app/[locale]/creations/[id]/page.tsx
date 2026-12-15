@@ -58,8 +58,6 @@ export default async function CreationDetail({ params }: Props) {
           </div>
           <aside>
             <dl>
-              <dt>{ja ? "制作区分" : "Engagement"}</dt>
-              <dd>{work.kind[locale]}</dd>
               <dt>{ja ? "期間" : "Period"}</dt>
               <dd>{work.period[locale]}</dd>
               <dt>{ja ? "使用技術" : "Technologies"}</dt>
@@ -69,10 +67,10 @@ export default async function CreationDetail({ params }: Props) {
         </div>
         <details className="disclosure">
           <summary>{ja ? "実装の詳細" : "Implementation details"}</summary>
-          {work.copy.sections.map((section) => (
+          {work.sections.map((section) => (
             <div key={section.title.en}>
               <h3>{section.title[locale]}</h3>
-              <p>{locale === "ja" ? section.body.ja : section.body.en.replace(/^I /, "We ").replace(/^My /, "Our ")}</p>
+              <p>{section.body[locale]}</p>
             </div>
           ))}
         </details>

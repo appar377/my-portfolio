@@ -166,8 +166,8 @@ export const careerItems: CareerItem[] = [
       en: "Developed a browser card game",
     },
     body: {
-      ja: "無償の依頼制作として、仕様からUI/UX、実装、通信まで担当し、ユーザーテストをもとに改善しました。",
-      en: "For this pro bono project, I worked from specifications through UI/UX, implementation and communication, iterating through user testing.",
+      ja: "ブラウザで遊べるカードゲームの仕様策定、UI/UX設計、実装、通信を担当し、ユーザーテストをもとに改善しました。",
+      en: "I worked on the browser card game’s specifications, UI/UX, implementation and networking, then refined it through user testing.",
     },
     workId: "web-card-game",
   },

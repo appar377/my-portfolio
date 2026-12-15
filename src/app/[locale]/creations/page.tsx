@@ -8,11 +8,11 @@ import WorkExplorer from "@/components/WorkExplorer";
 const copy = {
   ja: {
     title: "開発事例",
-    body: "業務システムの改修から無償の依頼制作まで。課題と担当範囲、実際に実装した機能を紹介します。",
+    body: "業務システムの改修からブラウザゲームの開発まで。案件ごとに、課題と担当範囲、実装した機能を紹介します。",
   },
   en: {
     title: "Development work",
-    body: "From business system updates to a pro bono commission, explore the need, our contribution and the features implemented.",
+    body: "From business software updates to a browser game, each case covers the challenge, our role and what we built.",
   },
 };
 

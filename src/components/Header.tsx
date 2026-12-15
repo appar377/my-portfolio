@@ -5,7 +5,6 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Menu, X, ArrowUpRight } from "lucide-react";
 import type { Locale } from "@/i18n/routing";
-import { siteCopy } from "@/content/site";
 import { navigationItems } from "@/content/navigation";
 import SettingLang from "./SettingLang";
 import BrandMark from "./BrandMark";
@@ -16,7 +15,9 @@ export default function Header({ locale }: { locale: Locale }) {
   const menuOpen = menuPath === pathname;
   const toggle = useRef<HTMLButtonElement>(null);
   const header = useRef<HTMLElement>(null);
-  const c = siteCopy[locale];
+  const c = locale === "ja"
+    ? { home: "ホーム", menu: "メニュー", closeMenu: "メニューを閉じる" }
+    : { home: "Home", menu: "Menu", closeMenu: "Close menu" };
 
   function closeMenu() {
     setMenuPath(null);

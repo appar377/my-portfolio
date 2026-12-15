@@ -1,6 +1,5 @@
 import { workCases as ownerWorkCases, type WorkCase } from "./work";
 import { portfolioCopy, type ProjectCopy } from "./portfolio-copy";
-import type { Locale } from "@/i18n/routing";
 
 const projectIds = new Map([
   ["business-web-mobile", "used_car"],
@@ -11,32 +10,29 @@ const projectIds = new Map([
   ["web-card-game", "web_card_game"],
 ]);
 
-export type DisplayWorkCase = WorkCase & { copy: ProjectCopy };
-const kindLabels: Record<string, Record<Locale, string>> = {
-  commercial: portfolioCopy.global.labels.commercial,
-  experience: portfolioCopy.global.labels.experience,
-  unpaid: portfolioCopy.global.labels.unpaid,
-};
+// Keep the source document on the server and pass only the public fields to the UI.
+type DisplayWorkCase = Pick<WorkCase, "id" | "title" | "category" | "period" | "technologies"> &
+  Pick<ProjectCopy, "sections">;
+
+function studioVoice(sentence: string) {
+  return sentence.replace(/^I /, "We ").replace(/^My /, "Our ");
+}
 
 export const displayWorkCases: DisplayWorkCase[] = ownerWorkCases.map(
-  (work) => {
-    const copyId = projectIds.get(work.id);
-    const copy = portfolioCopy.projects.find(
-      (project) => project.id === copyId,
-    );
-    if (!copy || !kindLabels[copy.category_key]) {
-      throw new Error(
-        `Approved portfolio copy is missing for route: ${work.id}`,
-      );
-    }
+  ({ id, category, period }) => {
+    const copy = portfolioCopy.projects.find((project) => project.id === projectIds.get(id));
+    if (!copy) throw new Error(`Approved portfolio copy is missing for route: ${id}`);
+
     return {
-      ...work,
-      // Slugs, categories, periods and original evidence stay in work.ts.
+      id,
+      category,
+      period,
       title: copy.title,
-      summary: copy.card_body,
-      kind: kindLabels[copy.category_key],
       technologies: copy.stack,
-      copy,
+      sections: copy.sections.map(({ title, body }) => ({
+        title,
+        body: { ja: body.ja, en: studioVoice(body.en) },
+      })),
     };
   },
 );

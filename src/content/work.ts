@@ -238,14 +238,14 @@ export const workCases: WorkCase[] = [
       en: "Specifications, interfaces & communication",
     },
     period: { ja: "2024.02–2025.05", en: "Feb 2024–May 2025" },
-    kind: { ja: "無償の依頼制作", en: "Pro bono project" },
+    kind: { ja: "ブラウザゲーム開発", en: "Browser game development" },
     summary: {
       ja: "仕様、UI/UX、フロントエンド実装、バックエンド連携を担当。状態管理とリアルタイム通信を実装し、ユーザーテストをもとに改善しました。",
       en: "I worked on specifications, UI/UX, frontend implementation and backend integration, including game state and real-time communication, and iterated through user testing.",
     },
     context: {
-      ja: "無償の依頼制作として、ブラウザで遊ぶカードゲームを開発しました。",
-      en: "A browser-based card game developed as a pro bono project.",
+      ja: "ブラウザで遊べるカードゲームを開発しました。",
+      en: "A browser-based card game.",
     },
     role: {
       ja: "仕様策定、UI/UXデザイン、フロントエンド実装、バックエンド連携までを担当しました。",
