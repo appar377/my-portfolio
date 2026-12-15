@@ -259,6 +259,25 @@ svg {
     transform 0.46s var(--ease),
     color 0.3s;
 }
+/* Protect the navigation while a dark lens is passing under the new page.
+   Let the light fall off below the links, then clear it as the lens opens. */
+.site-header:not(.is-home)::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 -36px;
+  background: linear-gradient(#f8faff 0, #f6f9fef5 calc(100% - 46px), transparent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.22s ease-out;
+}
+body:has(> .passage:not([hidden])) > .site-header:not(.is-home) {
+  transition-property: background, transform;
+}
+body:has(> .passage:not([hidden])) > .site-header:not(.is-home)::before {
+  opacity: 1;
+  transition: none;
+}
 .site-header.scrolled {
   background: #f7f9fef0;
   backdrop-filter: blur(16px);

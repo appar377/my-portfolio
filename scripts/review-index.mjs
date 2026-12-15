@@ -66,6 +66,9 @@ export async function gallery(summary, paths, regions) {
     <p>上段は12秒のループから3時点と、スクロールで輪に入った場面です。以降は進む順に各場面を4枚ずつ並べました。逆方向にも同じ経路をたどれます。</p>
     <details open><summary>PC　1440 × 900</summary>${record(1440)}</details>
     <details><summary>スマホ　390 × 844</summary>${record(390)}</details></section>
+    <h3>ページを開くときのナビゲーション</h3>
+    <div class="pairs">${[1440,390].map(w=>`<div>${photo("route-"+w,"遷移中　"+w+" px")}
+      ${photo("route-"+w+"-landed","遷移後　"+w+" px")}</div>`).join("")}</div>
     <section id="pages"><h2>03　各画面のデザイン案と実装</h2>
     <p>PCは1290 × 780のブラウザ画面をデザインシートの各枠に合わせて50%表示しています。スマホは506 × 1024です。お問い合わせには受付状況を明記し、相談内容を用意する機能だけを置きました。</p>
     <div class="pairs">${sheets.map(([k,label])=>panel("spread-"+k,label)).join("")}</div></section>

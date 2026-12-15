@@ -13,7 +13,7 @@ export default function Worksheet({ locale, home = false }: { locale: Locale; ho
   return (
     <section className={home ? "worksheet home-sheet" : "worksheet full-sheet"}>
       <div className="paperweight" aria-hidden="true" data-float="22">
-        <Image unoptimized width={507} height={324} src="/optics/paper.webp" alt="" />
+        <Image loading="eager" unoptimized width={507} height={324} src="/optics/paper.webp" alt="" />
       </div>
       <div className="page-width">
         <div className="sheet-copy">

@@ -1236,6 +1236,53 @@ async function resilience() {
   }
 }
 
+// Simulate entering the guide before the remote graphic has decoded. Its
+// responsive picture must reserve the correct optical axis in either layout.
+async function delayedGuideImage(width, height) {
+  const page = await browser.newPage({
+    viewport: { width, height }, hasTouch: width < 600, isMobile: width < 600,
+    locale: "ja", reducedMotion: "no-preference",
+  });
+  observe(page);
+  let resume;
+  const paused = new Promise((resolve) => { resume = resolve; });
+  let requested = false;
+  await page.route(/\/optics\/steps(-mobile)?\.webp$/, async (route) => {
+    requested = true;
+    await paused;
+    await route.continue();
+  });
+  try {
+    await check("reserve guide image " + width, async () => {
+      await page.goto(base + "/ja", { waitUntil: "domcontentloaded" });
+      await page.waitForSelector(".story[data-depth]");
+      await page.evaluate(() => document.fonts.ready.then(() => true));
+      const read = () => page.locator("#guide .prisms img").evaluate((img) =>
+        [img.clientWidth, img.clientHeight, img.naturalWidth, img.getAttribute("loading")]);
+      const before = await read();
+      assert.ok(requested, "Guide image must be requested before scrolling");
+      assert.equal(before[3], "eager");
+      assert.equal(before[2], 0);
+      const ratio = width <= 700 ? 467 / 240 : 802 / 140;
+      assert.ok(Math.abs(before[0] / ratio - before[1]) <= 1);
+      await page.locator("#guide").evaluate((chapter) => scrollTo({
+        top: chapter.getBoundingClientRect().top + scrollY - innerHeight * .46, behavior: "instant",
+      }));
+      await page.waitForSelector('.passage[data-scene="2"]:not([hidden])');
+      resume();
+      await page.locator("#guide .prisms img").evaluate((img) => img.decode());
+      const after = await read();
+      assert.deepEqual(before.slice(0, 2), after.slice(0, 2));
+      assert.equal(after[2], width <= 700 ? 467 : 802);
+      console.log("GUIDE_RESERVE", width, JSON.stringify([before, after]));
+      await view(page, "guide-ready-" + width, false, true, 940);
+    });
+  } finally {
+    resume();
+    await page.close();
+  }
+}
+
 // Route changes should play the short version once. Never hold a click, or
 // restart the dive when navigating history, tabbing or reading a fragment.
 async function opticalNavigation(width, height, lang) {
@@ -1251,9 +1298,18 @@ async function opticalNavigation(width, height, lang) {
     await page.evaluate(() => {
       const lens = document.querySelector(".passage");
       window.observedLenses = [];
+      window.routeHeaders = [];
       const log = new MutationObserver(() => {
-        if (!lens.hidden && !window.observedLenses.includes(location.pathname))
-          window.observedLenses.push(location.pathname);
+        if (lens.hidden || window.observedLenses.includes(location.pathname)) return;
+        const header = document.querySelector(".site-header");
+        const mask = getComputedStyle(header, "::before");
+        window.routeHeaders.push({
+          ink: getComputedStyle(header).color,
+          opacity: Number(mask.opacity),
+          covers: parseFloat(mask.height) >= header.offsetHeight,
+          gradient: mask.backgroundImage.startsWith("linear-gradient"),
+        });
+        window.observedLenses.push(location.pathname);
       });
       log.observe(lens, { attributes: true, attributeFilter: ["hidden", "data-scene"] });
     });
@@ -1269,8 +1325,16 @@ async function opticalNavigation(width, height, lang) {
     await page.waitForURL(base + details);
     await page.waitForFunction((path) => window.observedLenses?.includes(path), details);
     if (lang === "ja") await view(page, "route-" + width, false, true, 940);
+    const headers = await page.evaluate(() => window.routeHeaders);
+    console.log("ROUTE_HEADER", width, lang, JSON.stringify(headers));
+    assert.equal(headers.length, 2);
+    for (const head of headers)
+      assert.deepEqual(head, { ink: "rgb(5, 20, 44)", opacity: 1, covers: true, gradient: true });
     await page.keyboard.press("Tab");
     await stop();
+    await page.waitForFunction(() =>
+      getComputedStyle(document.querySelector(".site-header"), "::before").opacity === "0");
+    if (lang === "ja") await view(page, "route-" + width + "-landed", false, true, 940);
     await page.goBack();
     await page.waitForURL(base + list);
     await page.waitForSelector(".work-page");
@@ -1672,6 +1736,7 @@ try {
     for (const lang of ["ja", "en"]) await storyTurns(w, h, lang);
   }
   for (const [w, h] of widths.slice(0, 2)) {
+    await delayedGuideImage(w, h);
     await manualScroll(w, h);
     await fallbackLens(w, h);
     for (const lang of ["ja", "en"]) await opticalNavigation(w, h, lang);

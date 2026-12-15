@@ -55,7 +55,7 @@ jobs:
       - name: Check the existing public hostname
         if: github.ref == 'refs/heads/main'
         env:
-          REVIEW_IMAGES: ${{ github.event.before == '4549b3db136bb8b4bd4df09f765753b898f5ec84' && '1' || '0' }}
+          REVIEW_IMAGES: ${{ github.event.before == '34a7dd33aa460e29afb037d322dce56a1ef53886' && '1' || '0' }}
         run: node scripts/verify-public.mjs
       - name: Keep the two browser walkthroughs together
         if: always() && github.ref == 'refs/heads/codex/abocado-film-1215'

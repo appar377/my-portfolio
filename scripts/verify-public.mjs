@@ -230,6 +230,9 @@ async function exercise(browser, lang, width, height) {
       const mode = await page.locator(".passage").getAttribute("data-optics");
       assert.ok(["glass", "light"].includes(mode));
       tracks.push(mode);
+      const subject = ["#work .front-print > img", "#services .arch img", "#guide .prisms img",
+        "#contact .paperweight img"][i];
+      await page.locator(subject).evaluate((img) => img.decode());
       if (lang === "ja") await capture(page, name + "-to-" + id);
     }
     console.log("PASSAGES", name, tracks.join(" "));
@@ -273,10 +276,12 @@ async function exercise(browser, lang, width, height) {
     assert.match(await page.locator(".notice").textContent(), /受付準備中|not open yet/);
     assert.equal(await page.locator("form,textarea,input").count(), 0);
     assert.equal(await page.locator(".brief li").count(), 5);
-    await capture(
-      page,
-      (origin === live ? "live-" : "build-") + width + next.replace("/", "-") + "-contact",
-    );
+    const contact = (origin === live ? "live-" : "build-") + width + next.replace("/", "-") + "-contact";
+    await capture(page, contact + "-entry");
+    await page.waitForFunction(() => document.querySelector(".passage").hidden &&
+      !document.querySelector(".contact-page").style.transform &&
+      getComputedStyle(document.querySelector(".site-header"), "::before").opacity === "0");
+    await capture(page, contact);
     results.actions.push(name);
   } finally {
     await page.close();

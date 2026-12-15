@@ -203,7 +203,12 @@ function mountChapters(root: HTMLElement, surface: HTMLElement, layout: () => vo
     });
   }
   const observer = new ResizeObserver(measure);
-  for (const { lock } of chapters) observer.observe(lock);
+  // A responsive picture or a late font can move the object while the
+  // chapter itself is still the same height. Refresh the optical axis too.
+  for (const { lock, subject } of chapters) {
+    observer.observe(lock);
+    if (subject) observer.observe(subject);
+  }
   observer.observe(film);
   window.addEventListener("resize", measure);
   query.addEventListener("change", mode);

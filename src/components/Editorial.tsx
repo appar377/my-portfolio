@@ -43,6 +43,7 @@ export function WorkImage({
       height={240}
       unoptimized
       priority={priority}
+      loading={priority ? undefined : "eager"}
       src={`/optics/${src}.webp`}
       className="work-image"
     />
@@ -52,7 +53,7 @@ export function WorkImage({
 export function Arch() {
   return (
     <div className="arch" aria-hidden="true" data-float="24">
-      <Image unoptimized alt="" width={332} height={343} src="/optics/arch.webp" />
+      <Image loading="eager" unoptimized alt="" width={332} height={343} src="/optics/arch.webp" />
     </div>
   );
 }
@@ -63,8 +64,13 @@ export function Stages({ locale, expanded = false }: { locale: Locale; expanded?
     <div className={expanded ? "stages is-expanded" : "stages"}>
       <div className="prisms" data-float="12" aria-hidden="true">
         <picture>
-          <source media="(max-width: 700px)" srcSet="/optics/steps-mobile.webp" />
-          <Image unoptimized alt="" width={802} height={140} src="/optics/steps.webp" />
+          <source
+            media="(max-width: 700px)"
+            width={467}
+            height={240}
+            srcSet="/optics/steps-mobile.webp"
+          />
+          <Image loading="eager" unoptimized alt="" width={802} height={140} src="/optics/steps.webp" />
         </picture>
       </div>
       <ol className="stage-list">
