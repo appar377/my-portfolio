@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type MouseEvent } from "react";
 import type { Locale } from "@/i18n/routing";
 
 const key = "abocado.reduceMotion";
@@ -43,9 +43,9 @@ export default function MotionSetting({ locale }: { locale: Locale }) {
     return () => window.removeEventListener("pageshow", restore);
   }, []);
 
-  function toggle() {
-    const footer = document.querySelector("footer");
-    const before = footer?.getBoundingClientRect().top;
+  function toggle(event: MouseEvent<HTMLButtonElement>) {
+    const button = event.currentTarget;
+    const before = button.getBoundingClientRect().top;
     const value = !enabled;
     local = value;
     try {
@@ -58,10 +58,16 @@ export default function MotionSetting({ locale }: { locale: Locale }) {
     apply(value);
     // Leaving the pinned layout changes the document height. Keep focus
     // and the switch in the same visible place in both directions.
-    if (footer && before !== undefined) {
-      const delta = footer.getBoundingClientRect().top - before;
-      if (delta) window.scrollBy({ top: delta, behavior: "instant" });
-    }
+    const align = () => {
+      if (!button.isConnected || local !== value) return;
+      const box = button.getBoundingClientRect();
+      const desired = Math.max(12, Math.min(before, innerHeight - box.height - 12));
+      if (Math.abs(box.top - desired) > 1)
+        window.scrollBy({ top: box.top - desired, behavior: "instant" });
+    };
+    align();
+    // WebKit clamps the offset again after committing the shorter layout.
+    requestAnimationFrame(align);
   }
 
   return (

@@ -53,9 +53,11 @@ export function createCamera() {
     // Smooth the hand-off for a full gesture, even when the scroll moves
     // through a long reading area or coasts after the last touch event.
     // Direct jumps and explicit keyboard/history actions remain immediate.
-    const continuing = following && elapsed < 70;
-    if (from === undefined || !span || !stops.length || Math.abs(change) >= span * .63 ||
-        (now > inputUntil && !continuing && !(following && change === 0))) {
+    const continuing = following && (elapsed < 70 || change === 0);
+    const jumped = span > 0 && Math.abs(change) >= span * .63;
+    if (jumped) inputUntil = -1;
+    if (from === undefined || !span || !stops.length || jumped ||
+        (now > inputUntil && !continuing)) {
       velocity = 0;
       position = y;
       return y;

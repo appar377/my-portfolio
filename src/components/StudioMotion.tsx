@@ -310,7 +310,7 @@ function mountChapters(root: HTMLElement, surface: HTMLElement, layout: () => vo
     : null;
   let pendingFragment = 0;
   let cancelled = false;
-  const inputs = ["wheel", "touchstart", "pointerdown", "keydown", "hashchange"];
+  const inputs = ["wheel", "touchstart", "pointerdown", "keydown", "hashchange", "motionchange"];
   function cancelJump() {
     cancelled = true;
     cancelAnimationFrame(pendingFragment);
@@ -322,6 +322,7 @@ function mountChapters(root: HTMLElement, surface: HTMLElement, layout: () => vo
     document.fonts.ready.then(() => {
       if (cancelled) return;
       const start = performance.now();
+      let wasAligned = false;
       // History restoration can run after the first layout on mobile WebKit.
       // Keep the anchor aligned through hydration, but never fight a gesture.
       const align = () => {
@@ -329,10 +330,12 @@ function mountChapters(root: HTMLElement, surface: HTMLElement, layout: () => vo
           return cancelJump();
         const offset = target.getBoundingClientRect().top;
         if (Math.abs(offset) > 1) {
+          if (wasAligned && Math.abs(offset) > 96) return cancelJump();
           camera.reset();
           target.scrollIntoView({ block: "start", behavior: "instant" });
         }
-        if (performance.now() - start < 450) pendingFragment = requestAnimationFrame(align);
+        wasAligned = true;
+        if (performance.now() - start < 400) pendingFragment = requestAnimationFrame(align);
         else cancelJump();
       };
       align();

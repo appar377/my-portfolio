@@ -229,10 +229,13 @@ async function test(width, height, lang) {
     await page.waitForFunction(() => !document.querySelector(".story[data-depth]") &&
       !document.querySelector("video").getAttribute("src") &&
       document.querySelector(".motion-setting").getAttribute("aria-pressed") === "true");
-    assert.ok(await page.locator(switchMotion).evaluate((el) => {
+    const settled = await page.locator(switchMotion).evaluate(async el => {
+      await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
       const r = el.getBoundingClientRect();
-      return r.y > 0 && r.bottom <= innerHeight;
-    }));
+      return [r.y, r.bottom, innerHeight];
+    });
+    console.log("MOTION_FOOTER", tag, JSON.stringify(settled));
+    assert.ok(settled[0] > 0 && settled[1] <= settled[2]);
     await tap(switchMotion);
     await page.waitForFunction(() => document.querySelector(".story[data-depth]") &&
       document.querySelector("video").getAttribute("src") &&
