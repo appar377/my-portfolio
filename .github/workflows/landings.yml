@@ -21,7 +21,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: 38cac05699929d0fb1e2d51faa8bc771983cca2e
+          ref: 52b63901c2902245117ef525f91b25716c6e84cd
           path: after
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
@@ -32,7 +32,7 @@ jobs:
           timeout 130 sudo apt-get update -qq
           timeout 130 sudo apt-get install -y -qq fonts-noto-cjk
           npm install --ignore-scripts --no-package-lock --prefix "$RUNNER_TEMP/review" playwright-core@1.56.1
-      - name: Record animation frames on 38cac056
+      - name: Record animation frames on 52b63901
         run: |
           cd before
           test "$(git rev-parse HEAD)" = 889bb50e0da118113294428f296ba17a84d3c00c
@@ -46,7 +46,7 @@ jobs:
             sleep 1
           done
           cd after
-          test "$(git rev-parse HEAD)" = 38cac05699929d0fb1e2d51faa8bc771983cca2e
+          test "$(git rev-parse HEAD)" = 52b63901c2902245117ef525f91b25716c6e84cd
           npm ci
           npm run build
           npm start -- --hostname localhost --port 3078 > "$RUNNER_TEMP/after.log" 2>&1 &
@@ -61,7 +61,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: scroll-timings-38cac056
+          name: scroll-timings-52b63901
           path: timings/
           if-no-files-found: warn
           retention-days: 30
