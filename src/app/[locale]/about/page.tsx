@@ -36,7 +36,7 @@ export default async function Guide({ params }: LocalePageProps) {
         <p className="guide-intro">{c.guideIntro}</p>
       </header>
       <Stages locale={locale} expanded />
-      <LineLink href={`/${locale}/contact`}>{c.briefLink}</LineLink>
+      <LineLink href={`/${locale}/contact`}>{c.contactLink}</LineLink>
       <section className="quality">
         <h2>{c.quality[0]}</h2>
         <p>{c.quality[1]}</p>

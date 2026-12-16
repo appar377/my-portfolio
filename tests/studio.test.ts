@@ -7,7 +7,6 @@ import { studioProducts, appUsageLinks, productNotice } from "../src/content/app
 import { workCases } from "../src/content/work.ts";
 import { careerItems } from "../src/content/career.ts";
 import { services, quality, stages } from "../src/content/studio.ts";
-import { contactFormEnabled } from "../src/config/contact.ts";
 import { copy } from "../src/content/studio-pages.ts";
 import { entries, filters } from "../src/content/work-index.ts";
 import { navigationItems } from "../src/content/navigation.ts";
@@ -76,27 +75,15 @@ test("service links, review and human acceptance have matching copy", () => {
   );
 });
 
-test("enquiry template cannot submit or send personal data", () => {
-  assert.equal(contactFormEnabled, false);
-  const source = [
-    "src/app/[locale]/contact/page.tsx",
-    "src/components/EnquiryMemo.tsx",
-    "src/components/Worksheet.tsx",
-    "src/content/studio-pages.ts",
-  ]
-    .map((file) => readFileSync(file, "utf8"))
-    .join("\n");
-  assert.match(source, /受付準備中/);
-  assert.match(copy.ja.notice, /受付準備中.*送信できません/);
-  assert.match(copy.en.notice, /not open yet.*copy or save.*Nothing is sent/);
-  assert.equal(copy.ja.prompts.length, 5);
-  assert.equal(copy.en.prompts.length, 5);
-  assert.match(source, /navigator.clipboard.writeText/);
-  assert.match(source, /download=/);
-  assert.doesNotMatch(
-    source,
-    /<form|<input|<textarea|fetch\(|mailto:|localStorage|sessionStorage|sendBeacon|\/api\/contact/,
-  );
+test("both locales use the same enquiry form with no public destination", () => {
+  for (const key of ["ja", "en"] as const) {
+    assert.ok(copy[key].contactLink && copy[key].notice);
+    assert.doesNotMatch(JSON.stringify(copy[key]), /ひな形|受付準備中|worksheet|not open yet/i);
+  }
+  const source = readFileSync("src/components/ContactForm.tsx", "utf8");
+  assert.match(source, /<form/);
+  assert.match(source, /delivered === true/);
+  assert.doesNotMatch(source, /mailto:|localStorage|sessionStorage|sendBeacon|@gmail|GMAIL_PASS|clipboard|download=/);
 });
 
 test("the live directory and both languages use the same six client records", () => {

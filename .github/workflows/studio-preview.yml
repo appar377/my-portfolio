@@ -2,7 +2,7 @@ name: Studio browser review
 
 on:
   push:
-    branches: [codex/abocado-film-1215, main]
+    branches: [codex/abocado-inquiries-1216, main]
 
 permissions:
   contents: read
@@ -25,8 +25,8 @@ jobs:
       - name: Install isolated review tools
         run: |
           network=(-o Acquire::Retries=3 -o Acquire::http::Timeout=25 -o Acquire::https::Timeout=25)
-          sudo apt-get "${network[@]}" update -qq
-          sudo apt-get "${network[@]}" install -y -qq --no-install-recommends fonts-noto-cjk ffmpeg
+          timeout 170 sudo apt-get "${network[@]}" update -qq
+          timeout 170 sudo apt-get "${network[@]}" install -y -qq --no-install-recommends fonts-noto-cjk ffmpeg
           npm install --fetch-retries=3 --fetch-timeout=45000 --ignore-scripts --no-package-lock --prefix "$RUNNER_TEMP/review" playwright-core@1.56.1 axe-core@4.10.3 sharp@0.34.5
       - name: Load pinned visual references
         run: |
@@ -36,7 +36,7 @@ jobs:
           done
       - name: Run browser review against the built branch
         env:
-          REVIEW_IMAGES: ${{ github.ref == 'refs/heads/codex/abocado-film-1215' && '1' || '0' }}
+          REVIEW_IMAGES: ${{ github.ref == 'refs/heads/codex/abocado-inquiries-1216' && '1' || '0' }}
         run: |
           npm ci
           npm run build
@@ -50,16 +50,16 @@ jobs:
           node scripts/verify-public.mjs --local || check_failed=1
           node scripts/glass-review.mjs
           test -z "${check_failed:-}"
-          if [ "$GITHUB_REF" = "refs/heads/codex/abocado-film-1215" ]; then
+          if [ "$GITHUB_REF" = "refs/heads/codex/abocado-inquiries-1216" ]; then
             node scripts/record-story.mjs
           fi
       - name: Check the existing public hostname
         if: github.ref == 'refs/heads/main'
         env:
-          REVIEW_IMAGES: ${{ github.event.before == '34a7dd33aa460e29afb037d322dce56a1ef53886' && '1' || '0' }}
+          REVIEW_IMAGES: ${{ github.event.before == '889bb50e0da118113294428f296ba17a84d3c00c' && '1' || '0' }}
         run: node scripts/verify-public.mjs
       - name: Keep the two browser walkthroughs together
-        if: always() && github.ref == 'refs/heads/codex/abocado-film-1215'
+        if: always() && github.ref == 'refs/heads/codex/abocado-inquiries-1216'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: abocado-scroll-${{ github.sha }}
@@ -89,13 +89,13 @@ jobs:
           node-version: "22"
       - name: Install the WebKit runner and media libraries
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq -o Acquire::Retries=3 fonts-noto-cjk gstreamer1.0-libav
+          timeout 170 sudo apt-get update -qq
+          timeout 170 sudo apt-get install -y -qq -o Acquire::Retries=3 fonts-noto-cjk gstreamer1.0-libav
           npm install --ignore-scripts --no-package-lock --prefix "$RUNNER_TEMP/review" playwright-core@1.66.0 sharp@0.34.5
           node "$RUNNER_TEMP/review/node_modules/playwright-core/cli.js" install --with-deps webkit
       - name: Run the WebKit navigation and media checks
         env:
-          REVIEW_IMAGES: ${{ github.ref == 'refs/heads/codex/abocado-film-1215' && '1' || '0' }}
+          REVIEW_IMAGES: ${{ github.ref == 'refs/heads/codex/abocado-inquiries-1216' && '1' || '0' }}
         run: |
           npm ci
           npm run build

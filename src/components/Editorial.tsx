@@ -99,12 +99,8 @@ export function Stages({ locale, expanded = false }: { locale: Locale; expanded?
 export function ContactLink({ locale }: { locale: Locale }) {
   return (
     <aside className="next-contact page-width">
-      <LineLink href={`/${locale}/contact`}>{copy[locale].briefLink}</LineLink>
-      <p>
-        {locale === "ja"
-          ? "受付準備中です。整理シートはコピー・保存専用です。"
-          : "Inquiries are not open yet. You can copy or save the worksheet."}
-      </p>
+      <LineLink href={`/${locale}/contact`}>{copy[locale].contactLink}</LineLink>
+      <p>{copy[locale].notice}</p>
     </aside>
   );
 }

@@ -21,22 +21,8 @@ export const copy = {
       "入力ミスや通信が途切れたときの動きもテストします。AIは調査やコードの下書き、テスト項目の洗い出しを補助します。仕様を決め、コードをレビューし、完成の条件を満たしたか確認するのは人です。",
     ],
     guideLink: "開発の進め方を見る",
-    briefLink: "依頼内容の整理シートを見る",
-    sheetName: "依頼内容の整理シート",
-    sheetTitle: "まず、困っている作業をひとつ。",
-    sheetLead:
-      "ひな形をコピーするか、テキストで保存して、お手元で書き込んでください。決まっていない項目は空欄で構いません。",
-    notice: "お問い合わせは受付準備中です。このページからは送信できません。",
-    example: "記入例　現場で撮った写真を、通信が戻ったら送り直せるようにしたい。",
-    prompts: [
-      "誰が、どんな作業をしていますか。",
-      "どこで困っていますか。",
-      "どこまで開発を頼みたいですか。",
-      "完成したら、何を試したいですか。",
-      "希望時期と予算の目安（任意）",
-    ],
-    actions: ["ひな形をコピー", "テキストで保存"],
-    privacy: "個人情報や機密情報は書かずにお使いください。",
+    contactLink: "開発について相談する",
+    notice: "新しいアプリの開発も、今あるシステムの改修も。まだ構想の段階でもご相談いただけます。",
     services: [
       {
         slug: "dashboard",
@@ -107,22 +93,8 @@ export const copy = {
       "We test invalid inputs and lost connections. AI helps with research, code drafts and test ideas. People decide what to build, review the code and check that the work meets the agreed criteria.",
     ],
     guideLink: "See how we work",
-    briefLink: "Contact and project worksheet",
-    sheetName: "Project worksheet",
-    sheetTitle: "Start with one task you’d like to change.",
-    sheetLead:
-      "Copy the template or save it as a text file to fill in on your device. Leave any undecided items blank.",
-    notice: "Inquiries are not open yet. You can copy or save the template here. Nothing is sent.",
-    example: "Example　Staff need to retry a photo upload once their connection returns.",
-    prompts: [
-      "Who does the work, and what do they do?",
-      "Where do they run into difficulty?",
-      "Which parts would you like help with?",
-      "What would you like to test before handover?",
-      "What timing and budget do you have in mind? (Optional)",
-    ],
-    actions: ["Copy template", "Save as text"],
-    privacy: "Leave out personal and confidential information.",
+    contactLink: "Get in touch",
+    notice: "Whether you need a new app or a change to an existing system, an early idea is enough to start a conversation.",
     services: [
       {
         slug: "dashboard",

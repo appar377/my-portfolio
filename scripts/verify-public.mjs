@@ -50,7 +50,7 @@ await mkdir("release-check", { recursive: true });
 
 async function assertBuild() {
   // Wait for the new page, then verify its assets against this checkout byte for byte.
-  const expected = /class="chapter chapter-contact"/;
+  const expected = /class="contact-form"/;
   for (let n = 0; n < 15; n++) {
     const res = await fetch(origin + "/ja", {
       signal: AbortSignal.timeout(15000),
@@ -85,9 +85,9 @@ async function fetchRoutes() {
         if (suffix.endsWith("web-card-game") || suffix === "/creations") {
           assert.match(html, locale === "ja" ? /ブラウザ向けカードゲーム/ : /Browser card game/);
         }
-        if (suffix === "/contact") {
-          assert.match(html, locale === "ja" ? /受付準備中/ : /not open yet/);
-          assert.doesNotMatch(html, /<form[ >]|mailto:/);
+        if (suffix === "/contact" || !suffix) {
+          assert.match(html, /<form class="contact-form"/);
+          assert.doesNotMatch(html, /受付準備中|not open yet|mailto:|Copy template|ひな形をコピー/i);
         }
       }
       results.checks.push([path, response.status, to]);
@@ -222,7 +222,7 @@ async function exercise(browser, lang, width, height) {
     );
     assert.equal(await page.locator(".chapter").count(), 4);
     await page.locator(".story[data-depth]").waitFor();
-    assert.equal(await page.locator("#contact .brief li").count(), 5);
+    assert.equal(await page.locator("#contact form [required]").count(), 3);
     await capture(page, name);
     assert.equal(await page.locator(".prologue button,.film-control,.timeline,.toggle-film,video[controls]").count(), 0);
     const anchorY = await page.locator(".film-title a").evaluate(el => el.getBoundingClientRect().y);
@@ -275,7 +275,7 @@ async function exercise(browser, lang, width, height) {
     assert.equal(await page.locator(".site-footer .language-switch a:not([aria-current])")
       .getAttribute("href"), alt + "#contact");
     await capture(page, name + "-last");
-    assert.ok(await page.locator("#contact .sheet-link").evaluate((el, [x,y]) =>
+    assert.ok(await page.locator("#contact .contact-link").evaluate((el, [x,y]) =>
       el.contains(document.elementFromPoint(x, y)), contacts.targets[0]));
     await page.waitForFunction(() => document.querySelector(".passage").hidden &&
       Math.abs(document.querySelector("#contact").getBoundingClientRect().top) < 3);
@@ -300,9 +300,13 @@ async function exercise(browser, lang, width, height) {
       .last()
       .click();
     await ready(next + "/contact");
-    assert.match(await page.locator(".notice").textContent(), /受付準備中|not open yet/);
-    assert.equal(await page.locator("form,textarea,input").count(), 0);
-    assert.equal(await page.locator(".brief li").count(), 5);
+    await page.waitForSelector(".contact-form:not([data-state='checking'])");
+    assert.equal(await page.locator(".contact-form [required]").count(), 3);
+    const state = await page.locator(".contact-form").getAttribute("data-state");
+    console.log("FORM_STATE", origin === live ? "production" : "test", width, next, state);
+    assert.equal(await page.locator(".send-enquiry").isEnabled(), state === "ready");
+    if (origin !== live) assert.equal(state, "unavailable");
+    if (origin === live && state !== "ready") results.failures.push("Contact unavailable " + next);
     const contact = (origin === live ? "live-" : "build-") + width + next.replace("/", "-") + "-contact";
     await capture(page, contact + "-entry");
     await page.waitForFunction(() => document.querySelector(".passage").hidden &&

@@ -5,7 +5,7 @@ import { copy } from "@/content/studio-pages";
 import { Arch, EndMark, LineLink, Stages } from "@/components/Editorial";
 import LightFilm from "@/components/LightFilm";
 import WorkExplorer from "@/components/WorkExplorer";
-import Worksheet, { ProjectBrief } from "@/components/Worksheet";
+import ContactSection from "@/components/ContactSection";
 import type { ReactNode } from "react";
 
 function Chapter({ name, children }: { name: string; children: ReactNode }) {
@@ -114,8 +114,7 @@ export default async function Home({ params }: LocalePageProps) {
           </section>
         </Chapter>
         <Chapter name="contact">
-          <Worksheet home locale={locale} />
-          <ProjectBrief locale={locale} />
+          <ContactSection home locale={locale} />
         </Chapter>
       </div>
     </div>

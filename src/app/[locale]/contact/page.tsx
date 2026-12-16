@@ -1,6 +1,6 @@
 import { setPageLocale, type LocalePageProps } from "@/i18n/page-locale";
 import { copy } from "@/content/studio-pages";
-import Worksheet, { ProjectBrief } from "@/components/Worksheet";
+import ContactSection from "@/components/ContactSection";
 import { LineLink } from "@/components/Editorial";
 
 export async function generateMetadata({ params }: LocalePageProps) {
@@ -13,8 +13,7 @@ export default async function Contact({ params }: LocalePageProps) {
   const c = copy[locale];
   return (
     <div className="inner-page contact-page">
-      <Worksheet locale={locale} />
-      <ProjectBrief locale={locale} />
+      <ContactSection locale={locale} />
       <div className="page-width page-outro">
         <LineLink href={`/${locale}/services`}>{c.svcLink}</LineLink>
       </div>

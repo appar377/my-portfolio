@@ -138,7 +138,8 @@ async function checkCopy(page, path) {
   if (/^\/(ja|en)\/creations(\/web-card-game)?$/.test(path)) {
     assert.match(complete, /ブラウザ向けカードゲーム|Browser card game/);
   }
-  if (path.endsWith("/contact")) assert.match(complete, /受付準備中|not open yet/);
+  assert.doesNotMatch(complete, /受付準備中|not open yet|ひな形をコピー|Copy template|整理シート|project worksheet/i);
+  if (path.endsWith("/contact")) assert.match(complete, /返信先メールアドレス|Email for replies/);
 }
 // Preserve the four intentional lines in the Japanese inventory case.
 async function checkInventoryHeadline(page) {
@@ -433,7 +434,7 @@ async function preview(name, buffer, maxWidth = 1200) {
   if (process.env.REVIEW_IMAGES !== "1") return;
   // Full PNGs and WebPs stay together in the artifact. Keep the log small
   // enough to inspect the critical frames over a remote connection.
-  if (!/^(?:desktop-pair|mobile-pair|setting-|guide-ready-|route-|turn-ja-(?:390|1440)-(?:18|58|96|work-half|guide-half|contact-half)|fallback-gl-|390-ja-contact|390-en-game|keyboard-ja-)/.test(name)) return;
+  if (!/^(?:desktop-pair|mobile-pair|setting-|guide-ready-|route-|turn-ja-(?:390|1440)-(?:18|58|96|work-half|guide-half|contact(?:-half|-out)?)|enquiry-|spread-contact-pair|fallback-gl-|390-ja-contact|390-en-game|keyboard-ja-)/.test(name)) return;
   const encoded = data.toString("base64");
   const digest = createHash("sha1")
     .update("blob " + data.length + "\0")
@@ -758,7 +759,7 @@ async function fallbackChecks() {
     });
   }
   for (const lang of ["ja", "en"]) {
-    await check("no script touch menu and download " + lang, async () => {
+    await check("no script touch menu and enquiry fallback " + lang, async () => {
       const page = await browser.newPage({
         javaScriptEnabled: false,
         viewport: { width: 390, height: 844 },
@@ -766,7 +767,7 @@ async function fallbackChecks() {
       await page.goto(base + "/" + lang);
       assert.equal(
         await page
-          .locator(".menu-toggle:visible,.film-control:visible,.template-actions button:visible")
+          .locator(".menu-toggle:visible,.film-control:visible,.contact-form:visible")
           .count(),
         0,
       );
@@ -774,7 +775,8 @@ async function fallbackChecks() {
       await page.waitForURL(base + "/" + lang + "#footer-nav");
       await page.locator("#footer-nav a").last().click();
       await page.waitForURL(base + "/" + lang + "/contact");
-      assert.ok(await page.locator("a[download]").isVisible());
+      assert.ok(await page.locator(".contact-form").isHidden());
+      assert.match(await page.locator(".contact-section").innerText(), /JavaScript/);
       await page.close();
     });
     for (const [w, h] of [
@@ -926,8 +928,6 @@ async function journeys(lang, mobile) {
     isMobile: mobile,
     reducedMotion: "reduce",
     locale: lang === "ja" ? "ja-JP" : "en-US",
-    permissions: ["clipboard-read", "clipboard-write"],
-    acceptDownloads: true,
   });
   observe(page);
   const nav = mobile ? ".mobile-nav" : ".desktop-nav";
@@ -1033,26 +1033,14 @@ async function journeys(lang, mobile) {
     await go(root + "/about", nav + " a[href='" + root + "/about']");
     await go(root + "/contact", ".guide-page .line-link");
   });
-  await check("contact copy and download " + label, async () => {
+  await check("isolated contact and return " + label, async () => {
     await open(page, root + "/contact");
-    assert.equal(await page.locator("form,input,textarea").count(), 0);
-    assert.equal(await page.locator(".brief li").count(), 5);
-    await page.locator(".template-actions button").click();
-    await page.waitForFunction(() => !!document.querySelector(".copy-feedback")?.textContent);
-    const clip = await page.evaluate(() => navigator.clipboard.readText());
-    assert.match(clip, /5\. /);
-    const download = page.waitForEvent("download");
-    await page.locator("a[download]").click();
-    const file = await download;
-    assert.equal(file.suggestedFilename(), "abocado-" + lang + ".txt");
-    assert.equal(await readFile(await file.path(), "utf8"), clip);
-    await page.evaluate(() =>
-      Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true }),
-    );
-    await page.locator(".template-actions button").click();
-    await page.locator(".manual-copy").waitFor();
-    assert.equal(await page.locator(".manual-copy").textContent(), clip);
-    assert.equal(await page.evaluate(() => getSelection().toString().trim()), clip.trim());
+    await page.locator(".contact-form[data-state='unavailable']").waitFor();
+    assert.equal(await page.locator(".contact-field [required]").count(), 3);
+    assert.equal(await page.locator(".send-enquiry").isDisabled(), true);
+    assert.equal(await page.locator("a[download],a[href^='mailto:']").count(), 0);
+    await page.locator(".contact-retry").click();
+    await page.locator(".contact-form[data-state='unavailable']").waitFor();
     await go(root + "/services", ".page-outro .line-link");
     if (mobile) await menu.tap();
     await go(root + "/contact", nav + " a[href='" + root + "/contact']");
@@ -1294,7 +1282,7 @@ async function resilience() {
       await page.locator(".home-guide .line-link").click();
       await page.waitForURL(base + "/" + lang + "/about");
       await open(page, "/" + lang);
-      await page.locator(".sheet-link").click();
+      await page.locator(".contact-link").click();
       await page.waitForURL(base + "/" + lang + "/contact");
       await page.close();
     });
@@ -1587,7 +1575,7 @@ async function storyTurns(width, height, lang) {
     return { x, y, opacity, hit: link.contains(front), blocking: front?.tagName, href: link.href };
   });
   const edgeLinks = [".home-work > .line-link", ".home-services .task-links a:first-child",
-    ".home-guide .line-link", "#contact .sheet-link"];
+    ".home-guide .line-link", "#contact .contact-link"];
   const tag = lang + "-" + width;
   await check("optical passages and reverse scroll " + tag, async () => {
     await open(page, root);
@@ -1597,8 +1585,8 @@ async function storyTurns(width, height, lang) {
       list.map((el) => [el.id, Math.round(scrollY + el.getBoundingClientRect().top)]),
     );
     assert.deepEqual(steps.map(([name]) => name), ["work", "services", "guide", "contact"]);
-    assert.equal(await page.locator("#contact .brief li").count(), 5);
-    assert.equal(await page.locator("#contact input, #contact form").count(), 0);
+    assert.equal(await page.locator("#contact form [required]").count(), 3);
+    assert.equal(await page.locator("#contact .contact-form").count(), 1);
     const capture = width === 390 || width === 1440;
     const frame = "turn-" + tag + "-";
     const pose = () => page.locator(".sapphire").evaluate((el) => {
@@ -1757,21 +1745,23 @@ async function storyTurns(width, height, lang) {
       else await page.mouse.click(x, y);
     };
     console.log("CONTACT_TARGET", tag, JSON.stringify(contacts.trace.at(-1)));
-    const saved = page.waitForEvent("download");
     await touch(contacts.targets[2]);
-    assert.equal((await saved).suggestedFilename(), "abocado-" + lang + ".txt");
+    assert.equal(await page.evaluate(() => document.activeElement.id), "enquiry-email");
+    await page.keyboard.press("Tab");
+    assert.equal(await page.evaluate(() => document.activeElement.id), "enquiry-message");
+    await page.locator("#enquiry-email").focus();
     await page.waitForTimeout(300);
-    assert.ok(await page.locator("#contact .sheet-link").evaluate((el, [x,y]) =>
+    assert.ok(await page.locator("#contact .contact-link").evaluate((el, [x,y]) =>
       el.contains(document.elementFromPoint(x, y)) &&
         Math.abs(document.querySelector("#contact").getBoundingClientRect().top) < 2, contacts.targets[0]),
-      "Contact link moved after download");
+      "Contact link moved after focusing the reply address");
     await touch(contacts.targets[0]);
     await page.waitForURL(base + root + "/contact");
-    await page.locator(".contact-page .brief li").first().waitFor();
+    await page.locator(".contact-page .contact-field").first().waitFor();
     await ready(page);
     await page.goBack();
     await page.waitForURL(base + root + "#contact");
-    await page.locator("#contact .brief li").first().waitFor().catch(async (error) => {
+    await page.locator("#contact .contact-field").first().waitFor().catch(async (error) => {
       console.log("BACK", tag, await page.evaluate(() =>
         [location.pathname,location.hash,!!history.state, document.querySelector("main > *")?.className,
           !!document.querySelector(".story[data-depth]"),scrollY].join(" ")));
@@ -1779,7 +1769,7 @@ async function storyTurns(width, height, lang) {
     });
     await page.waitForSelector(".story[data-depth]");
     await ready(page);
-    assert.equal(await page.locator("#contact .brief li").count(), 5);
+    assert.equal(await page.locator("#contact form [required]").count(), 3);
     const visible = () => page.waitForFunction(() => {
       const rect = document.querySelector("#contact .notice").getBoundingClientRect();
       return rect.top >= 0 && rect.bottom < innerHeight;
@@ -1795,7 +1785,7 @@ async function storyTurns(width, height, lang) {
     await page.waitForSelector(".story[data-depth]");
     await visible();
     assert.equal(await page.locator("html").getAttribute("lang"), alt.slice(1));
-    assert.ok(await page.locator(".chapter-contact .template-actions a").isVisible());
+    assert.ok(await page.locator(".chapter-contact .send-enquiry").isVisible());
   });
   if (width === 390 || width === 1440) {
     for (const [id, ratio, selector, route] of [
@@ -1823,7 +1813,7 @@ async function storyTurns(width, height, lang) {
     await open(page, root);
     await page.waitForSelector(".story[data-depth]");
     await moveTo(await page.locator("#contact").evaluate((e) => e.getBoundingClientRect().top + scrollY));
-    await page.locator("#contact .sheet-link").focus();
+    await page.locator("#contact .contact-link").focus();
     const hit = async (selector) => {
       await page.waitForFunction((selector) => {
         const el = document.activeElement;
@@ -1853,7 +1843,100 @@ async function storyTurns(width, height, lang) {
   await page.close();
 }
 
+// Isolated delivery simulation. No POST leaves the browser. The normal
+// layout runs exercise a real local server with no mailbox configured.
+async function enquiryFlow(width, height, lang) {
+  const phone = width < 500;
+  const page = await browser.newPage({
+    viewport: { width, height }, locale: lang, hasTouch: phone,
+    isMobile: phone, reducedMotion: "no-preference",
+  });
+  page.setDefaultTimeout(8500);
+  const seen = [], unexpected = [], errors = [];
+  page.on("pageerror", e => errors.push(e.message));
+  await page.route("**/*", async route => {
+    const req = route.request();
+    if (req.url() === base + "/api/contact") {
+      if (req.method() === "GET") return route.fulfill({ json: { available: true } });
+      if (req.method() === "POST") {
+        seen.push(req.postDataJSON());
+        if (seen.length === 1) return route.fulfill({ status: 502, json: { delivered: false } });
+        if (seen.length === 2) return route.fulfill({ json: { delivered: false } });
+        if (seen.length === 3) return route.fulfill({ status: 429, json: { delivered: false } });
+        await new Promise(resolve => setTimeout(resolve, 480));
+        return route.fulfill({ json: { delivered: true } });
+      }
+    }
+    if (req.method() === "GET" && new URL(req.url()).origin === base) return route.continue();
+    unexpected.push(req.method());
+    return route.abort();
+  });
+  await check("enquiry validation, retry, focus and single submission " + lang + width, async () => {
+    await open(page, "/" + lang + (phone ? "" : "/contact"));
+    if (phone) {
+      await page.waitForSelector(".story[data-depth]");
+      await page.locator(".menu-toggle").tap();
+      await page.locator('.mobile-nav a[href="#contact"]').tap();
+      await waitForLanding(page);
+    }
+    const key = "enquiry-" + lang + "-" + width;
+    const state = (value) => page.locator(".contact-form[data-state='" + value + "']").waitFor();
+    await state("ready");
+    await view(page, key, false, true, 1280);
+    const button = page.locator(".send-enquiry");
+    const name = page.locator("#enquiry-name"), email = page.locator("#enquiry-email");
+    const message = page.locator("#enquiry-message");
+    const active = () => page.evaluate(() => document.activeElement.id);
+    await button.click();
+    assert.equal(await active(), "enquiry-name");
+    await name.fill("Browser review");
+    await page.keyboard.press("Tab");
+    assert.equal(await active(), "enquiry-email");
+    await email.fill("not-an-address");
+    await button.click();
+    assert.equal(await active(), "enquiry-email");
+    await email.fill("sender@example.com");
+    await message.fill("short");
+    await button.click();
+    assert.equal(await active(), "enquiry-message");
+    assert.equal(seen.length, 0);
+    if (phone) {
+      await page.setViewportSize({ width, height: 480 });
+      await page.waitForTimeout(250);
+      assert.ok(await page.locator(".story[data-depth]").count(), "keyboard collapsed the story");
+      await page.setViewportSize({ width, height });
+      await page.waitForTimeout(300);
+    }
+    const body = "A new project for review.\nSecond line.";
+    await message.fill(body);
+    await button.click();
+    await state("failed");
+    assert.equal(await message.inputValue(), body);
+    await button.click();
+    await page.waitForFunction(() => document.querySelector("form").dataset.state === "failed");
+    assert.equal(await email.inputValue(), "sender@example.com");
+    await button.click();
+    await state("limit");
+    assert.ok(await page.locator("#contact-feedback").innerText());
+    await button.click();
+    await state("sending");
+    assert.ok(await button.isDisabled());
+    await page.locator(".contact-form").evaluate(form => form.requestSubmit());
+    await state("sent");
+    assert.equal(seen.length, 4);
+    assert.deepEqual(seen.at(-1), { name: "Browser review", email: "sender@example.com", message: body, website: "" });
+    assert.ok(await page.locator(".contact-receipt").evaluate(r => r === document.activeElement));
+    assert.equal(await page.locator("textarea").count(), 0);
+    assert.doesNotMatch(page.url(), /sender|project|Browser/);
+    await view(page, key + "-sent", false, true, 1080);
+    assert.deepEqual(unexpected, []);
+    assert.deepEqual(errors, []);
+  });
+  await page.close();
+}
+
 try {
+  for (const lang of ["ja", "en"]) for (const [w, h] of widths.slice(0, 2)) await enquiryFlow(w, h, lang);
   await check("public static HTML, RSC and client chunks", checkPublicBuild);
   await check("reference captures", references);
   await check("additional page comparisons", editorialComparisons);

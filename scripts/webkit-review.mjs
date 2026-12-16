@@ -171,16 +171,19 @@ async function test(width, height, lang) {
     const visible = () => page.waitForFunction(() => {
       const section = document.getElementById("contact");
       if (!section || Math.abs(section.getBoundingClientRect().top) > 2) return false;
-      const link = section.querySelector(".sheet-link");
+      const link = section.querySelector(".contact-link");
       const r = link.getBoundingClientRect();
       return link.contains(document.elementFromPoint(r.x + r.width * .5, r.y + r.height * .5));
     });
     await visible();
     if (lang === "ja") await still(page, tag + "-last");
-    await tap("#contact .sheet-link");
+    await tap("#contact .contact-link");
     await page.waitForURL(origin + home + "/contact");
     await page.waitForSelector(".contact-page .notice");
-    assert.equal(await page.locator("form,input,textarea").count(), 0);
+    assert.equal(await page.locator("form.contact-form [required]").count(), 3);
+    await page.locator(".contact-form[data-state='unavailable']").waitFor();
+    await page.locator("#enquiry-name").fill("Browser review");
+    assert.ok(await page.locator(".send-enquiry").isDisabled());
     log.checks.push("contact");
     await page.goBack();
     await page.waitForURL(origin + home + "#contact");

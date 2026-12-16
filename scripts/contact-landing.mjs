@@ -1,13 +1,13 @@
 import { strict as assert } from "node:assert";
 
 export async function waitForLanding(page) {
-  // Require the chapter, text and all three links to agree for several
+  // Require the chapter, text and the link and first two fields to agree for several
   // frames. Locator auto-scrolling during an unfinished flight can otherwise
   // move the page and only test Playwright's scroll instead of a real tap.
   const contacts = await page.evaluate(async () => {
     const chapter = document.querySelector("#contact");
     const notice = chapter.querySelector(".notice");
-    const links = [...chapter.querySelectorAll(".sheet-link, .template-actions > *")];
+    const links = [...chapter.querySelectorAll(".contact-link, input[name=name], input[name=email]")];
     let settled = 0;
     const trace = [];
     const start = performance.now();

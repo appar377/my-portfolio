@@ -24,6 +24,8 @@ async function capture(width, height) {
     deviceScaleFactor: 1,
   });
   await page.route("**/*", (route) => {
+    if (route.request().url() === origin + "/api/contact" && route.request().method() === "GET")
+      return route.fulfill({ json: { available: true } });
     const request = route.request();
     if (request.method() === "GET" && new URL(request.url()).origin === origin)
       return route.continue();
@@ -87,7 +89,9 @@ async function capture(width, height) {
     await pause(1000);
     await glide(ys[2], 3200);
     await pause(600);
-    await glide(ys[3], 2420);
+    await glide(ys[3] - innerHeight * .45, 1440);
+    await pause(380);
+    await glide(ys[3], 1540);
     await pause(700);
     return { ys, end, at: scrollY };
   });
