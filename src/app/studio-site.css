@@ -2629,7 +2629,7 @@ main {
 .film-tools:has(:focus-visible) {
   opacity: 1;
 }
-@media (prefers-reduced-motion: no-preference) and (min-height: 601px) {
+@media (prefers-reduced-motion: no-preference) {
   /* The projected elements move relative to the document. They cannot
      serve as Chrome's scroll anchors during a change in magnification. */
   html:has(.story[data-depth]) {

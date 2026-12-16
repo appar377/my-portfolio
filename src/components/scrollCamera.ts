@@ -1,69 +1,89 @@
-// The page always follows native scrolling. Only a stepped wheel moves
-// the camera over several paints. Touch, focus, links, history, resize and
-// large jumps go straight to the native position.
+// One camera is shared by the film, the glass and the next page. Native
+// scroll positions still belong to the browser (including focus/history).
 export function createCamera() {
   let stops: number[] = [];
   let span = 0;
-  let previous: number | undefined;
+  let position: number | undefined;
+  let velocity = 0;
   let last = -1;
-  let wheelUntil = -1;
-  let gliding = false;
-  let destination = 0;
+  let inputUntil = -1;
+  let target = 0;
+  let response = 36;
 
   function reset() {
-    previous = undefined;
-    gliding = false;
-    wheelUntil = -1;
+    position = undefined;
+    velocity = 0;
+    inputUntil = -1;
     last = -1;
+  }
+  function step(now: number, continuous = false) {
+    inputUntil = now + (continuous ? 180 : 125);
+    // Keep the shorter response for a trackpad or a finger. Coarser wheels
+    // need more intermediate frames, including their first and last frames.
+    response = continuous ? 23 : 38;
   }
   function wheel(event: WheelEvent) {
     if (event.ctrlKey || event.metaKey || event.shiftKey ||
       Math.abs(event.deltaY) < Math.abs(event.deltaX)) return;
-    // A high-resolution trackpad already supplies in-between samples.
-    if (event.deltaMode === 0 && Math.abs(event.deltaY) < 40) return;
-    step(performance.now());
+    step(performance.now(), event.deltaMode === 0 && Math.abs(event.deltaY) < 40);
   }
-  function step(now: number) {
-    wheelUntil = now + 100;
+  function touch() {
+    step(performance.now(), true);
   }
   function measure(points: number[], length: number) {
+    // ResizeObserver can fire repeatedly during font loading or while the
+    // mobile toolbar recedes. Preserve velocity if the pins did not move.
+    if (length === span && points.length === stops.length &&
+        points.every((p, i) => Math.abs(p - stops[i]) < 1)) return;
     stops = points;
     span = length;
     reset();
   }
   function sample(y: number, now: number) {
-    if (last === now && destination === y && previous !== undefined) return previous;
+    if (last === now && target === y && position !== undefined) return position;
     const elapsed = now - last;
-    const change = Math.abs(y - destination);
+    const from = position;
+    const change = y - target;
+    const following = from !== undefined && from !== target;
     last = now;
-    destination = y;
-    let value = y;
-    if (previous !== undefined && span && change < span * .63 &&
-        (now <= wheelUntil || (!change && gliding))) {
-      // Do not let a delayed iris cover a page that has rejoined the
-      // document. Every sticky interval ends at the real page boundary.
-      const section = stops.findIndex((stop, i) => y <= stop &&
-        (i === 0 || y >= stop - span));
-      if (section >= 0) {
-        const from = section ? stops[section] - span : 0;
-        const to = stops[section];
-        const dt = elapsed > 70 ? 16.7 : Math.min(36, Math.max(1, elapsed));
-        const origin = Math.max(from, Math.min(to, previous));
-        const gap = Math.min(span * .32, Math.max(-span * .32, origin - y));
-        const remainder = gap * Math.exp(-dt / 48);
-        if (Math.abs(remainder) > .4) value += remainder;
-      }
+    target = y;
+
+    // Keep damping across the end of a pin. In particular, a wheel notch
+    // can span both sides of the release. Do not quantise it to the stop.
+    const near = span && stops.some((end, i) =>
+      y >= (i ? end - span : 0) - span * .14 && y <= end + span * .30);
+    if (from === undefined || !near || Math.abs(change) >= span * .63 ||
+        (now > inputUntil && (!following || change !== 0))) {
+      velocity = 0;
+      position = y;
+      return y;
     }
-    gliding = value !== y;
-    previous = value;
-    return value;
+
+    // Exact critically damped response. A reversal cancels outward momentum,
+    // while a pause lets the same trajectory decay to subpixel precision.
+    const dt = elapsed > 70 && !following ? 1000 / 60 : Math.min(42, Math.max(0, elapsed));
+    const gap = from - y;
+    if (velocity * gap >= 0 || change * velocity < 0) velocity = 0;
+    const decay = Math.exp(-dt / response);
+    const slope = velocity + gap / response;
+    const error = (gap + slope * dt) * decay;
+    velocity = (velocity - slope * dt / response) * decay;
+    if (error * gap <= 0 || Math.abs(error) < .075) {
+      position = y;
+      velocity = 0;
+    } else {
+      position = y + error;
+    }
+    return position;
   }
   function listen() {
-    const interrupts = ["touchstart", "pointerdown", "keydown", "popstate", "hashchange", "blur"];
+    const interrupts = ["keydown", "popstate", "hashchange", "blur", "click"];
     window.addEventListener("wheel", wheel, { passive: true });
+    window.addEventListener("touchmove", touch, { passive: true });
     for (const name of interrupts) window.addEventListener(name, reset, { passive: true });
     return () => {
       window.removeEventListener("wheel", wheel);
+      window.removeEventListener("touchmove", touch);
       for (const name of interrupts) window.removeEventListener(name, reset);
       reset();
       stops = [];

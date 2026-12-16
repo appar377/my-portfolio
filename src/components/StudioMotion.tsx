@@ -33,18 +33,17 @@ function flight(scene: number, progress: number, start: number[], w: number, h: 
   const side = Math.min(w, h);
   const far = Math.hypot(w, h) * 0.565;
   const aperture = side * 0.155;
-  // Open out beyond the text columns as soon as we pass the lip. The
-  // centre can then settle without the gate cutting across a caption.
-  const exit = t + 0.13 * ease((t - 0.51) / 0.23) * (1 - ease((t - 0.76) / 0.24));
+  // Expand over one continuous arc, then rest before the sticky release.
+  // The old second acceleration fell on the exact frame the text came in.
   const radius = aperture * ease((t - 0.075) / 0.43) +
-    (far - aperture) * ease((exit - 0.435) / 0.565) ** 1.53;
+    (far - aperture) * ease((t - 0.43) / 0.43) ** 1.16;
   return {
     x: start[0] + (w / 2 - start[0]) * across + side * 0.061 * turn * (scene % 2 ? -1 : 1),
     y: start[1] + (h / 2 - start[1]) * across + side * 0.042 * turn,
     ratio: 0.72 + 0.28 * ease(t / 0.66),
     radius,
     edge: side * 0.028 + (far * 1.7) * ease(t / 0.476),
-    opacity: ease(t / 0.196) * (1 - ease((t - 0.815) / 0.175)),
+    opacity: ease(t / 0.196) * (1 - ease((t - 0.75) / 0.11)),
     progress: t,
     scene,
   };
@@ -79,6 +78,7 @@ function mountChapters(root: HTMLElement, surface: HTMLElement, layout: () => vo
   const clear = (lock: HTMLElement) => {
     lock.removeAttribute("data-sailing");
     lock.style.removeProperty("clip-path");
+    lock.style.removeProperty("translate");
   };
   let distance = 0;
   let width = 0;
@@ -105,6 +105,14 @@ function mountChapters(root: HTMLElement, surface: HTMLElement, layout: () => vo
     }
   }
   function mode() {
+    // The soft keyboard can briefly turn a portrait device into a short
+    // viewport. Avoid removing several screenfuls above the focused field.
+    const editing = root.querySelector(".contact-form :is(input, textarea):focus");
+    if (active && editing && document.documentElement.clientWidth === width &&
+        !wantsLessMotion() && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      measure();
+      return;
+    }
     active = query.matches && !wantsLessMotion();
     warmup();
     root.toggleAttribute("data-depth", active);
@@ -161,12 +169,12 @@ function mountChapters(root: HTMLElement, surface: HTMLElement, layout: () => vo
     }
     const scroll = camera.sample(nativeY, now);
     if (scroll !== nativeY) layout();
-    // At the final stop, hold the whole sheet in place before releasing it
-    // to document flow. A small scroll to focus a link must not close the iris.
+    // Give all four arrivals the same quiet interval before document flow.
     const times = starts.map((start, i) => {
       const y = start - scroll;
       if ((i === 0 && !firstActive) || y < .75) return 1;
-      return clamp((1 - y / distance) / (i === chapters.length - 1 ? .86 : 1));
+      const p = clamp(1 - y / distance);
+      return p >= .86 ? 1 : p;
     });
     const flights = times.map((t, i) => t > 0 && t < 1 ? flight(i, t, waypoints[i], width, height) : undefined);
     chapters.forEach(({ face, lock, track }, i) => {
@@ -178,13 +186,21 @@ function mountChapters(root: HTMLElement, surface: HTMLElement, layout: () => vo
       const hidden = old || times[i] === 0 || (arriving?.radius ?? 1) < .25;
       const state = hidden ? "away" : arriving ? "in" + arriving.progress :
         exiting ? "out" + exiting.progress : "read";
+      // A large wheel step can carry the native scroller into the reading
+      // area before the lens has settled. Offset only the unpinned part,
+      // and give it back over the same frames as the lens. Never scrollTo.
+      const travel = i === chapters.length - 1 ? Infinity : Math.max(0, heights[i] - distance);
+      const within = (y: number) => Math.max(0, Math.min(travel, y - starts[i]));
+      const correction = hidden || scroll === nativeY ? 0 : within(nativeY) - within(scroll);
+      if (Math.abs(correction) > .05) lock.style.translate = `0 ${{px(correction)}`;
+      else if (lock.style.translate) lock.style.removeProperty("translate");
       if (!update && previous[i] === state) return;
       previous[i] = state;
       track.toggleAttribute("data-present", !hidden);
       lock.toggleAttribute("data-sailing", !!(arriving || exiting));
       // One opacity drives the caption and its hit targets. Stopping on a
       // readable frame in either direction must leave the links usable.
-      const arrival = ease((times[i] - 0.677) / 0.107);
+      const arrival = ease((times[i] - 0.565) / 0.235);
       const caption = Math.min(arrival, clamp(1 - (departure - 0.04) * 5.5));
       face.style.setProperty("--caption", caption.toFixed(4));
       face.style.setProperty("--departure", departure.toFixed(4));
@@ -199,11 +215,11 @@ function mountChapters(root: HTMLElement, surface: HTMLElement, layout: () => vo
         lock.style.clipPath = `ellipse(${px(radius*ratio*1.015)} ${px(radius*1.015)} at ${px(x)} ${px(y)})`;
         face.style.transformOrigin = `${px(width/2)} ${px(height/2)}`;
         const growth = 0.38 + 0.62 * ease((t - 0.21) / 0.46);
-        const focus = 1 - ease((t - 0.47) / 0.27);
+        const focus = 1 - ease((t - 0.44) / 0.29);
         const [u, v] = arrivals[i] ?? [width / 2, height / 2];
         const room = Math.max(0, .5 * growth * Math.min(width, height) - radius * 1.08);
         const aim = (v: number) => Math.max(-room, Math.min(room, v * focus * growth));
-        const drift = 1 - ease((t - 0.55) / 0.14);
+        const drift = 1 - ease((t - 0.50) / 0.21);
         face.style.transform = move((x - width / 2) * drift + aim(width / 2 - u),
           (y - height / 2) * drift + aim(height / 2 - v), growth,
           (i % 2 ? -1 : 1) * 5 * (1 - ease(t / 0.48)));
@@ -235,7 +251,7 @@ function mountChapters(root: HTMLElement, surface: HTMLElement, layout: () => vo
   function reveal(event: FocusEvent) {
     const link = event.target;
     if (!active || !(link instanceof HTMLElement) || !link.matches(":focus-visible")) return;
-    if (!link.matches("a, button, pre")) return;
+    if (!link.matches("a, button, input, textarea")) return;
     const idx = chapters.findIndex(({ face }) => face.contains(link));
     if (idx < 0 && !film.contains(link)) return;
     cancelAnimationFrame(focusFrame);
@@ -254,6 +270,7 @@ function mountChapters(root: HTMLElement, surface: HTMLElement, layout: () => vo
       const delta = idx < 0 ? 0 : anchor(link, chapters[idx].face, 0, 0)[1];
       const travel = idx < 0 ? 0 : Math.max(0, chapters[idx].lock.offsetHeight - innerHeight);
       const offset = Math.min(travel, Math.max(0, delta - innerHeight * 0.45));
+      camera.reset();
       window.scrollTo({ top: top + offset, behavior: "instant" });
     });
   }

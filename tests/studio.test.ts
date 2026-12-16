@@ -177,3 +177,37 @@ test("reversal, normal scrolling and focus do not retain an old wheel target", (
   assert.equal(camera.sample(250, 217), 250);
   assert.equal(camera.sample(430, 234), 430);
 });
+
+test("a wheel step glides through the pin and settles without an end snap", () => {
+  for (const fps of [30, 60, 90, 120]) {
+    const camera = createCamera();
+    camera.measure([1530, 3660], 900);
+    let previous = camera.sample(1320, 0);
+    camera.step(1);
+    const poses: number[] = [];
+    for (let i = 1; i <= fps * .6; i++) {
+      if (i === 2) camera.measure([1530.25, 3660], 900);
+      const value = camera.sample(1560, 1000 * i / fps);
+      assert.ok(value >= previous && value <= 1560);
+      assert.ok(value - previous < 240 * 13 / fps);
+      previous = value;
+      poses.push(value);
+    }
+    assert.ok(poses.some(y => y > 1530 && y < 1560));
+    assert.equal(previous, 1560);
+    assert.ok(1560 - poses[poses.indexOf(1560) - 1] < .25);
+  }
+});
+
+test("fine input keeps its fractional tail and a repeated paint is idempotent", () => {
+  const camera = createCamera();
+  camera.measure([1700, 3500], 840);
+  camera.sample(1300, 0);
+  camera.step(1, true);
+  const p = camera.sample(1314, 16);
+  assert.ok(p > 1300 && p < 1314);
+  assert.equal(camera.sample(1314, 16), p);
+  assert.ok(camera.sample(1314, 33) > p);
+  camera.reset();
+  assert.equal(camera.sample(1500, 50), 1500);
+});
