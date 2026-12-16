@@ -103,6 +103,36 @@ const measure=async(label,port,width,height,kind)=>{
     stops.push({stats,events});
   }
   trace.stops=stops;
+  const ramp=await page.evaluate(async()=>{
+    const pane=document.querySelector("#contact");
+    const next=()=>new Promise(done=>requestAnimationFrame(done));
+    const at=scrollY+pane.getBoundingClientRect().top;
+    const out=[];
+    for(let type of ["touch","wheel"]){
+      scrollTo({top:at-132,behavior:"instant"});
+      await new Promise(done=>setTimeout(done,580));
+      const list=[];
+      const add=(t)=>list.push([Math.round(t),scrollY,+pane.querySelector(".chapter-lock").getBoundingClientRect().top.toFixed(2)]);
+      add(await next());
+      for(let i=0;i<16;i++){
+        if(type==="wheel")window.dispatchEvent(new WheelEvent("wheel",{deltaY:40}));
+        else if(i<3)window.dispatchEvent(new Event("touchmove"));
+        scrollBy({top:type==="wheel"?40:25,behavior:"instant"});
+        add(await next());
+      }
+      for(let i=0;i<35;i++)add(await next());
+      let maxMove=0,backwards=0;
+      for(let i=1;i<list.length;i++){
+        const dx=list[i-1][2]-list[i][2];
+        if(dx < -.1)backwards++;
+        maxMove=Math.max(maxMove,dx);
+      }
+      out.push({type,maxMove:+maxMove.toFixed(1),backwards,final:list.at(-1)[2],list});
+    }
+    return out;
+  });
+  trace.ramp=ramp;
+  console.log("RAMP",label,width,JSON.stringify(ramp.map(k=>[k.type,k.maxMove,k.backwards,k.final])));
   console.log("LANDINGS",label,width,kind,JSON.stringify(stops.map(s=>s.stats)));
   const costs=Object.fromEntries(Object.keys(done).map(k=>[k,+(done[k]-initial[k]).toFixed(3)]));
   const record={label,kind,width,...trace,costs,errors};
