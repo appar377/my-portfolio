@@ -2733,7 +2733,7 @@ main {
   .story[data-depth] .chapter-contact :is(.contact-heading, .contact-form) {
     opacity: var(--caption, 1);
   }
-  .story[data-depth] .chapter-face[data-travelling] :is(a, button, input, textarea) {
+  .story[data-depth] .chapter-face[data-travelling] :is(a, button, input, textarea, label, .contact-form) {
     pointer-events: none;
   }
   .story[data-depth] .chapter:not(:last-child) .chapter-face::after {

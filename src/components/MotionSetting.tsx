@@ -66,8 +66,12 @@ export default function MotionSetting({ locale }: { locale: Locale }) {
         window.scrollBy({ top: box.top - desired, behavior: "instant" });
     };
     align();
-    // WebKit clamps the offset again after committing the shorter layout.
-    requestAnimationFrame(align);
+    // WebKit can shift the layout one more time. Never pull a user back
+    // to the footer if they already scrolled or followed another link.
+    const settledAt = window.scrollY;
+    requestAnimationFrame(() => {
+      if (Math.abs(window.scrollY - settledAt) < 2) align();
+    });
   }
 
   return (
