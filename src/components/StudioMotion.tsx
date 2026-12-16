@@ -192,7 +192,7 @@ function mountChapters(root: HTMLElement, surface: HTMLElement, layout: () => vo
       const travel = i === chapters.length - 1 ? Infinity : Math.max(0, heights[i] - distance);
       const within = (y: number) => Math.max(0, Math.min(travel, y - starts[i]));
       const correction = hidden || scroll === nativeY ? 0 : within(nativeY) - within(scroll);
-      if (Math.abs(correction) > .05) lock.style.translate = `0 ${{px(correction)}`;
+      if (Math.abs(correction) > .05) lock.style.translate = `0 ${px(correction)}`;
       else if (lock.style.translate) lock.style.removeProperty("translate");
       if (!update && previous[i] === state) return;
       previous[i] = state;
