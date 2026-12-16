@@ -799,12 +799,6 @@ html[lang="en"] .film-deck {
 .home-guide .line-link {
   margin-top: 2.7vw;
 }
-.contact-link {
-  display: inline-flex;
-  gap: 0.5em;
-  align-items: center;
-}
-
 /* Editorial index, project spread, services, guide and enquiry. */
 .work-page {
   position: relative;
@@ -1293,7 +1287,8 @@ html[lang="en"] .contact-heading :is(h1, h2) {
   margin: -1% auto -4% -3%;
   pointer-events: none;
   mix-blend-mode: multiply;
-  mask-image: radial-gradient(ellipse at 55% 52%, #000 45%, transparent 72%);
+  transform-origin: 54% 49%;
+  mask-image: radial-gradient(ellipse at 53% 51%, #000 43%, transparent 68%);
 }
 .contact-form {
   align-self: start;

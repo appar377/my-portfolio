@@ -198,3 +198,22 @@ test("fine input keeps its fractional tail and a repeated paint is idempotent", 
   camera.reset();
   assert.equal(camera.sample(1500, 50), 1500);
 });
+
+test("a continuous scroll never drops the camera offset after the last chapter", () => {
+  for (const step of [36, 40]) {
+    const camera = createCamera();
+    camera.measure([1500, 3200, 4550, 6600], 844);
+    let y = 6520;
+    let p = camera.sample(y, 0);
+    for (let i = 1; i <= 30; i++) {
+      const now = i * 1000 / 60;
+      if (i < 9) camera.step(now, step < 40);
+      y += step;
+      const next = camera.sample(y, now);
+      assert.ok(next >= p && next - p <= step * 1.05, "jump after release " + (next - p));
+      p = next;
+    }
+    for (let i = 31; i <= 70; ++i) p = camera.sample(y, i * 1000 / 60);
+    assert.equal(p, y);
+  }
+});

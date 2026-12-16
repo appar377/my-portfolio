@@ -81,7 +81,7 @@ void main() {
   float nearLip = smoothstep(0.,.26,(edge-r)/max(.12,edge));
   float border = smoothstep(-.034,.031,rim);
   float alpha = nearLip*border*travel.w;
-  outputColor = vec4(glass,alpha);
+  outputColor = vec4(glass * alpha,alpha);
 }`;
 
 export interface Passage {
@@ -100,12 +100,12 @@ function opticalProgram(canvas: HTMLCanvasElement) {
     antialias: false, alpha: true, depth: false, stencil: false,
     // A stationary scroll can hold a single frame for a long time. WebKit
     // may discard the very first draw while compositing a previously hidden canvas.
-    preserveDrawingBuffer: true, premultipliedAlpha: false, powerPreference: "low-power",
+    preserveDrawingBuffer: true, premultipliedAlpha: true, powerPreference: "low-power",
   });
   if (!gl) return null;
   // An early LINK_STATUS query can force the browser to wait for the
   // shader compiler. Start linking now and validate on the first draw.
-  gl.getExtension("KHR_parallel_shader_compile");
+  const compiler = gl.getExtension("KHR_parallel_shader_compile");
   const program = gl.createProgram();
   if (!program) return null;
   for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]] as const) {
@@ -128,6 +128,9 @@ function opticalProgram(canvas: HTMLCanvasElement) {
   } | undefined;
   let backingWidth = 0, backingHeight = 0;
   return {
+    linked() {
+      return !compiler || gl.getProgramParameter(program, compiler.COMPLETION_STATUS_KHR);
+    },
     draw(p: Passage, w: number, h: number) {
       if (!locations) {
         if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return false;
@@ -143,7 +146,7 @@ function opticalProgram(canvas: HTMLCanvasElement) {
       // high-density phones. There is no animation loop while scroll is idle.
       // The wide caustics are deliberately soft. Keep a fixed budget for
       // their shader. The opening and all type stay at CSS resolution.
-      const budget = w < 701 ? 184000 : 264000;
+      const budget = w < 701 ? 184000 : 224000;
       // A mobile toolbar can change innerHeight on every scroll frame.
       // Reuse the texture across these small height changes. The uniforms
       // below always correct both axes to the actual viewport.
@@ -188,6 +191,14 @@ export function createPassage(surface: HTMLElement) {
     engine = opticalProgram(canvas);
     surface.dataset.optics = engine ? "glass" : "light";
   };
+  // Link, allocate and exercise the GPU pipeline while idle. No surface is
+  // shown, and a real frame always replaces the warm-up before display.
+  const warm = (w: number, h: number) => {
+    prepare();
+    if (!engine || last || !surface.hidden || !engine.linked()) return;
+    engine.draw({ x: w / 2, y: h / 2, radius: 1, ratio: 1, edge: 16,
+      progress: .001, opacity: 0, scene: 0 }, w, h);
+  };
   const lose = (event: Event) => {
     event.preventDefault();
     engine = null;
@@ -204,6 +215,7 @@ export function createPassage(surface: HTMLElement) {
   canvas.addEventListener("webglcontextrestored", restore);
   return {
     prepare,
+    warm,
     suspend() {
       engine?.dispose();
       engine = null;

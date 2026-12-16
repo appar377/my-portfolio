@@ -159,7 +159,7 @@ async function verifyLayout(page, path, width, bucket) {
     const links = [...document.links];
     const clipped = [
       ...document.querySelectorAll(
-        "h1,h2,h3,p:not(.sr-only),li,button,.line-link,.desktop-nav,.header-inner, .footer-links",
+        "h1,h2,h3,p:not(.sr-only),li,button,input[required],textarea,label,.line-link,.desktop-nav,.header-inner, .footer-links",
       ),
     ]
       .filter((el) => {
@@ -200,6 +200,7 @@ async function verifyLayout(page, path, width, bucket) {
       images: document.images.length,
       badLinks: bad.length,
       forms: document.forms.length,
+      fields: [...document.querySelectorAll("form.contact-form [required]")].map(e => e.name),
       links: [
         ...new Set(
           links.filter((link) => link.origin === location.origin).map((link) => link.pathname),
@@ -217,7 +218,10 @@ async function verifyLayout(page, path, width, bucket) {
   assert.equal(measurement.lang, path.slice(1, 3));
   assert.equal(measurement.delta, 0);
   assert.equal(measurement.h1, 1);
-  assert.equal(measurement.broken + measurement.forms + measurement.badLinks, 0);
+  assert.equal(measurement.broken + measurement.badLinks, 0);
+  const enquiry = /^\/(ja|en)(\/contact)?$/.test(path);
+  assert.equal(measurement.forms, enquiry ? 1 : 0);
+  assert.deepEqual(measurement.fields, enquiry ? ["name", "email", "message"] : []);
   assert.equal(measurement.unsafe, false);
   assert.deepEqual(measurement.clipped, []);
   assert.ok(

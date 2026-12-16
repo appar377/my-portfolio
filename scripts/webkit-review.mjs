@@ -187,7 +187,20 @@ async function test(width, height, lang) {
     log.checks.push("contact");
     await page.goBack();
     await page.waitForURL(origin + home + "#contact");
-    await visible();
+    await page.waitForSelector(".story[data-depth] #contact .contact-form");
+    const inspectLanding = () => page.evaluate(() => {
+      const section = document.getElementById("contact");
+      const link = section.querySelector(".contact-link");
+      const r = link.getBoundingClientRect();
+      const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      return [scrollY, section.getBoundingClientRect().top, r.y, top?.className,
+        document.activeElement?.tagName, document.activeElement?.id, link.contains(top)];
+    });
+    try {
+      await visible();
+    } finally {
+      console.log("BACK_LANDING", tag, JSON.stringify(await inspectLanding()));
+    }
     const alt = lang === "ja" ? "/en" : "/ja";
     const switcher = '.site-footer .language-switch a:not([aria-current])';
     await page.waitForFunction(([selector, href]) =>

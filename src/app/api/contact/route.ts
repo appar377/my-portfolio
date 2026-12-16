@@ -8,16 +8,19 @@ const allow = createEnquiryLimit();
 const headers = { "Cache-Control": "private, no-store" };
 const failed = (status: number) => NextResponse.json({ delivered: false }, { status, headers });
 
-export function GET() {
-  return NextResponse.json({ available: Boolean(deliveryConfig(process.env)) }, { headers });
+function liveSite(req: NextRequest) {
+  return req.nextUrl.origin === "https://my-portfolio-seven-sooty-62.vercel.app";
+}
+
+export function GET(req: NextRequest) {
+  const available = liveSite(req) && Boolean(deliveryConfig(process.env));
+  return NextResponse.json({ available }, { headers });
 }
 
 export async function POST(req: NextRequest) {
   const account = deliveryConfig(process.env);
   if (!account) return failed(503);
-  if (req.headers.get("origin") !== req.nextUrl.origin ||
-      req.nextUrl.hostname !== "my-portfolio-seven-sooty-62.vercel.app" ||
-      req.nextUrl.protocol !== "https:") return failed(403);
+  if (!liveSite(req) || req.headers.get("origin") !== req.nextUrl.origin) return failed(403);
   if (req.headers.get("content-type")?.split(";")[0].trim() !== "application/json") {
     return failed(415);
   }

@@ -80,7 +80,7 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
     let dirty = true;
     let resized = true;
     let top = 0, runway = 0, landing = 0, overlap = 0, center = 0;
-    let surge = 0, bank = 0;
+    let surge = 0;
     let lastIndex = -1;
     let prevScroll = -1;
     let frameTime = 0;
@@ -134,7 +134,8 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
         // Let the optical wall take over the roll. Keep the video aligned
         // until it is almost covered so that the compositor can scale it
         // without rotating an entire movie on every scroll frame.
-        bank = -6 * ease((revealed - .23) / .17);
+        // Keep the movie axis-aligned during the crossfade. The incoming
+        // optical wall already rolls around the same vanishing point.
         orbitWeight = 1 - ease((aim - 0.08) / 0.9);
         depthTravel = ease(aim);
         depart = ease((aim + revealed * 4 - 0.68) / 0.86);
@@ -195,7 +196,7 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
         const dx = (viewX - eyeX) * aim - x * weight - .0054 * artWidth * pan;
         const dy = (viewY - eyeY) * aim - y * weight + .0055 * artHeight * pan;
         const zoom = surge * (1 + dolly);
-        camera.style.transform = `translate3d(${dx.toFixed(3)}px,${dy.toFixed(3)}px,0) rotate(${bank.toFixed(3)}deg) scale(${zoom.toFixed(6)})`;
+        camera.style.transform = `translate3d(${dx.toFixed(3)}px,${dy.toFixed(3)}px,0) scale(${zoom.toFixed(6)})`;
         ball.style.setProperty("--spark", (near * weight).toFixed(4));
         // The typography rides the same periodic breath as the silk. Do not
         // move the CTA or reflow glyphs. All offsets are zero at the cut.
@@ -220,7 +221,7 @@ export default function LightFilm({ children, locale }: { children: ReactNode; l
         const z = (1 + (focalScale - 1) * weight + Math.sin(travel * Math.PI) * 0.48) *
           (1 - 0.55 * travel) * (1 - 0.99 * depart);
         ball.style.transform = `translate3d(${shiftX.toFixed(2)}%,${shiftY.toFixed(2)}%,0) scale(${z.toFixed(4)})`;
-        if (lastIndex !== index) {
+        if (depart < 1 && lastIndex !== index) {
           ball.style.backgroundPosition = `${((index % 10) / 9) * 100}% ${(Math.floor(index / 10) / 11) * 100}%`;
           lastIndex = index;
         }

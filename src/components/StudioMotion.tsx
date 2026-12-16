@@ -94,7 +94,12 @@ function mountChapters(root: HTMLElement, surface: HTMLElement, layout: () => vo
     cancelWarmup?.();
     if (!active) return;
     const prepare = () => {
-      if (active && !document.hidden) passage.prepare();
+      if (!active || document.hidden) return;
+      passage.prepare();
+      const timer = window.setTimeout(() => {
+        if (active && !document.hidden) passage.warm(width, height);
+      }, 180);
+      cancelWarmup = () => window.clearTimeout(timer);
     };
     if (typeof window.requestIdleCallback === "function") {
       const idle = window.requestIdleCallback(prepare);
@@ -121,7 +126,8 @@ function mountChapters(root: HTMLElement, surface: HTMLElement, layout: () => vo
       camera.measure([], 0);
     }
     previous.fill("");
-    for (const { track, lock, face } of chapters) {
+    for (const { track, lock, face, subject } of chapters) {
+      if (subject?.classList.contains("paperweight")) subject.style.removeProperty("transform");
       track.removeAttribute("data-present");
       track.style.removeProperty("--pin");
       clear(lock);
@@ -161,7 +167,7 @@ function mountChapters(root: HTMLElement, surface: HTMLElement, layout: () => vo
         const [x, y] = anchor(subject, face, u, v);
         // See the objects at the far end, before the captions enter the frame.
         arrivals.push(anchor(subject, face,
-          [0.398, 0.479, 0.474, 0.58][i], [0.407, 0.56, 0.49, 0.53][i]));
+          [0.398, 0.479, 0.474, 0.54][i], [0.407, 0.56, 0.49, 0.49][i]));
         return [x, Math.max(height * .17, Math.min(height * .8, y - Math.max(0, heights[i] - distance)))];
       });
       waypoints.unshift([width * 0.5, height * 0.5]);
@@ -177,7 +183,7 @@ function mountChapters(root: HTMLElement, surface: HTMLElement, layout: () => vo
       return p >= .86 ? 1 : p;
     });
     const flights = times.map((t, i) => t > 0 && t < 1 ? flight(i, t, waypoints[i], width, height) : undefined);
-    chapters.forEach(({ face, lock, track }, i) => {
+    chapters.forEach(({ face, lock, track, subject }, i) => {
       if (update) track.style.setProperty("--pin", px(Math.min(0, distance - heights[i])));
       const arriving = flights[i];
       const exiting = flights[i + 1];
@@ -208,7 +214,11 @@ function mountChapters(root: HTMLElement, surface: HTMLElement, layout: () => vo
       // needs a magnified backing store.
       face.style.opacity = exiting && departure > .35
         ? String(1 - ease((departure - .35) / .12)) : "";
-      face.toggleAttribute("data-travelling", caption < 0.2);
+      face.toggleAttribute("data-travelling", caption < 0.72);
+      // The final subject travels on its own plane. On phones its resting
+      // position is high above the viewport centre, beside the heading.
+      const jewel = i === chapters.length - 1 ? subject : null;
+      if (!arriving && jewel) jewel.style.removeProperty("transform");
       if (arriving) {
         const { x, y, ratio, radius, progress: t } = arriving;
         // Keep the iris a little wider than the wall's inner edge.
@@ -218,7 +228,12 @@ function mountChapters(root: HTMLElement, surface: HTMLElement, layout: () => vo
         const focus = 1 - ease((t - 0.44) / 0.29);
         const [u, v] = arrivals[i] ?? [width / 2, height / 2];
         const room = Math.max(0, .5 * growth * Math.min(width, height) - radius * 1.08);
-        const aim = (v: number) => Math.max(-room, Math.min(room, v * focus * growth));
+        const aim = (v: number) => jewel ? 0 : Math.max(-room, Math.min(room, v * focus * growth));
+        if (jewel) {
+          const lift = 1 - ease((t - .52) / .265);
+          const scale = 1 + (width <= 700 ? .62 : .05) * lift;
+          jewel.style.transform = move((width / 2 - u) * lift, (height / 2 - v) * lift, scale, 0);
+        }
         const drift = 1 - ease((t - 0.50) / 0.21);
         face.style.transform = move((x - width / 2) * drift + aim(width / 2 - u),
           (y - height / 2) * drift + aim(height / 2 - v), growth,
@@ -293,24 +308,41 @@ function mountChapters(root: HTMLElement, surface: HTMLElement, layout: () => vo
   const target = location.hash === "#contact" || location.hash === "#selected"
     ? document.getElementById(location.hash.slice(1))
     : null;
+  let pendingFragment = 0;
   let cancelled = false;
-  const cancelJump = () => { cancelled = true; };
+  const inputs = ["wheel", "touchstart", "pointerdown", "keydown", "hashchange"];
+  function cancelJump() {
+    cancelled = true;
+    cancelAnimationFrame(pendingFragment);
+    for (const input of inputs) window.removeEventListener(input, cancelJump);
+  }
   if (target) {
-    window.addEventListener("wheel", cancelJump, { once: true, passive: true });
-    window.addEventListener("touchstart", cancelJump, { once: true, passive: true });
+    for (const input of inputs) window.addEventListener(input, cancelJump, { passive: true });
     const fragment = location.hash;
     document.fonts.ready.then(() => {
-      if (!cancelled && target.isConnected && location.hash === fragment)
-        target.scrollIntoView({ block: "start", behavior: "instant" });
+      if (cancelled) return;
+      const start = performance.now();
+      // History restoration can run after the first layout on mobile WebKit.
+      // Keep the anchor aligned through hydration, but never fight a gesture.
+      const align = () => {
+        if (cancelled || !target.isConnected || location.hash !== fragment || target.querySelector(":focus"))
+          return cancelJump();
+        const offset = target.getBoundingClientRect().top;
+        if (Math.abs(offset) > 1) {
+          camera.reset();
+          target.scrollIntoView({ block: "start", behavior: "instant" });
+        }
+        if (performance.now() - start < 450) pendingFragment = requestAnimationFrame(align);
+        else cancelJump();
+      };
+      align();
     });
   }
   return {
     paint,
     release() {
-      cancelled = true;
+      cancelJump();
       cancelWarmup?.();
-      window.removeEventListener("wheel", cancelJump);
-      window.removeEventListener("touchstart", cancelJump);
       cancelAnimationFrame(focusFrame);
       query.removeEventListener("change", mode);
       window.removeEventListener("motionchange", mode);

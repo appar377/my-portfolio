@@ -8,7 +8,7 @@ export function createCamera() {
   let last = -1;
   let inputUntil = -1;
   let target = 0;
-  let response = 36;
+  let response = 38;
 
   function reset() {
     position = undefined;
@@ -20,7 +20,7 @@ export function createCamera() {
     inputUntil = now + (continuous ? 180 : 125);
     // Keep the shorter response for a trackpad or a finger. Coarser wheels
     // need more intermediate frames, including their first and last frames.
-    response = continuous ? 23 : 38;
+    response = continuous ? 24 : 42;
   }
   function wheel(event: WheelEvent) {
     if (event.ctrlKey || event.metaKey || event.shiftKey ||
@@ -50,10 +50,12 @@ export function createCamera() {
 
     // Keep damping across the end of a pin. In particular, a wheel notch
     // can span both sides of the release. Do not quantise it to the stop.
-    const near = span && stops.some((end, i) =>
-      y >= (i ? end - span : 0) - span * .14 && y <= end + span * .30);
-    if (from === undefined || !near || Math.abs(change) >= span * .63 ||
-        (now > inputUntil && (!following || change !== 0))) {
+    // Smooth the hand-off for a full gesture, even when the scroll moves
+    // through a long reading area or coasts after the last touch event.
+    // Direct jumps and explicit keyboard/history actions remain immediate.
+    const continuing = following && elapsed < 70;
+    if (from === undefined || !span || !stops.length || Math.abs(change) >= span * .63 ||
+        (now > inputUntil && !continuing && !(following && change === 0))) {
       velocity = 0;
       position = y;
       return y;
@@ -61,7 +63,7 @@ export function createCamera() {
 
     // Exact critically damped response. A reversal cancels outward momentum,
     // while a pause lets the same trajectory decay to subpixel precision.
-    const dt = elapsed > 70 && !following ? 1000 / 60 : Math.min(42, Math.max(0, elapsed));
+    const dt = elapsed > 70 && !following ? 1000 / 60 : Math.min(34, Math.max(0, elapsed));
     const gap = from - y;
     if (velocity * gap >= 0 || change * velocity < 0) velocity = 0;
     const decay = Math.exp(-dt / response);
