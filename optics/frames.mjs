@@ -139,6 +139,16 @@ const measure=async(label,port,width,height,kind)=>{
   results.push(record);
   console.log("FRAMES",label,width,kind,trace.mode,JSON.stringify(trace.logs.map(s=>[s.name,s.frames,s.fps,s.p95,s.max,s.over34,s.over50,s.media])));
   console.log("COSTS",label,width,kind,JSON.stringify([costs,trace.busy.length,Math.max(0,...trace.busy.map(e=>e[1])),trace.changes.reduce((a,b)=>a+b,0),trace.finalY,errors.length]));
+  if (!label.startsWith("second-")) {
+    for (const [name,frac] of [["tunnel",.54],["arrival",.76],["contact",1]]) {
+      await page.evaluate(frac=>{
+        const e=document.querySelector("#contact");
+        scrollTo({top:scrollY+e.getBoundingClientRect().top-(1-frac)*innerHeight,behavior:"instant"});
+      },frac);
+      await page.waitForTimeout(600);
+      await page.screenshot({path:"timings/"+label+"-"+width+"-"+name+".png"});
+    }
+  }
   await page.close();
   assert.equal(errors.length,0);
 };
@@ -155,3 +165,13 @@ try{
     }
   }
 }finally{await browser.close();}
+const sharp = createRequire(join(process.env.RUNNER_TEMP,"review/package.json"))("sharp");
+for(const [w,h] of [[1440,900],[390,844]]) {
+  const panels=[];
+  for(const [i,name] of ["tunnel","arrival","contact"].entries())
+    for(const [col,key] of ["before","after"].entries())
+      panels.push({input:"timings/"+key+"-"+w+"-"+name+".png",left:col*(w+12),top:i*(h+12)});
+  await sharp({create:{width:2*w+12,height:3*h+24,channels:3,background:"#1a304b"}})
+    .composite(panels).png().toFile("timings/before-after-"+w+".png");
+}
+await writeFile("timings/readme.txt", "Left column: 889bb50. Right column: 5ebbcbd. Top to bottom: tunnel, arrival, contact. Both run on localhost with email disabled. All recordings use Chrome viewport emulation. The timing samples precede screenshot capture.\n");
