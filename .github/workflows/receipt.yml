@@ -1,0 +1,36 @@
+name: Verify one approved production enquiry
+on:
+  push:
+    branches: [codex/abocado-delivery-1216]
+permissions:
+  contents: read
+concurrency:
+  group: studio-production-receipt-5ebbcbdb6258
+  cancel-in-progress: false
+jobs:
+  receipt:
+    if: github.repository == 'appar377/my-portfolio' && github.event.before == '5ebbcbdb6258748fb73b153cbb8069b47c755306' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "22"
+      - name: Prepare an isolated mobile browser
+        run: |
+          timeout 110 sudo apt-get update -qq
+          timeout 110 sudo apt-get install -y -qq --no-install-recommends fonts-noto-cjk
+          npm install --ignore-scripts --no-package-lock --prefix "$RUNNER_TEMP/review" playwright-core@1.56.1
+      - name: Submit a single synthetic enquiry through the public UI
+        run: node optics/receipt.mjs
+      - name: Preserve the result
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: abocado-enquiry-result
+          path: receipt/
+          if-no-files-found: warn
+          retention-days: 30
