@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createMailReadiness, mailFailure } from "../src/config/mail-readiness.ts";
 import { buildMessage, createEnquiryLimit, deliveryConfig, enquirySchema } from "../src/config/contact.ts";
 
 const input = {
@@ -52,4 +53,50 @@ test("double taps and bursts are limited while unrelated enquiries remain possib
   assert.ok(!accept("a", { ...input, name: "Next" }, 104));
   assert.ok(accept("b", { ...input, name: "Next" }, 105));
   assert.ok(accept("a", input, 601000));
+});
+
+test("a concurrent wave shares one check without sending or holding message data", async () => {
+  let now = 100;
+  let calls = 0;
+  const ready = createMailReadiness(() => now);
+  const verify = async () => { calls++; return true; };
+  const probe = () => ready.check(verify, () => assert.fail("unexpected failure"));
+  assert.deepEqual(await Promise.all([probe(), probe(), probe()]), [true, true, true]);
+  now += 899_999;
+  assert.ok(await probe());
+  assert.equal(calls, 1);
+  now++;
+  assert.ok(await probe());
+  assert.equal(calls, 2);
+  ready.remember(false);
+  assert.equal(await probe(), false);
+  now += 120_000;
+  assert.ok(await probe());
+  assert.equal(calls, 3);
+});
+
+test("a stale verification cannot overrule a newer delivery result", async () => {
+  const ready = createMailReadiness();
+  const check = ready.check(async () => true, () => assert.fail("unexpected failure"));
+  ready.remember(false);
+  assert.equal(await check, false);
+});
+
+test("timeouts and authentication failures disable sending without leaking response text", async () => {
+  let now = 0;
+  const ready = createMailReadiness(() => now, 10);
+  const reasons: string[] = [];
+  const report = (e: unknown) => reasons.push(mailFailure(e));
+  assert.equal(await ready.check(() => new Promise<boolean>(() => {}), report), false);
+  now += 120_000;
+  assert.equal(await ready.check(async () => {
+    throw { code: "EAUTH", response: "Do not report the server response" };
+  }, report), false);
+  assert.deepEqual(reasons, ["unconfirmed", "authentication"]);
+  assert.equal(mailFailure({ code: "ETIMEDOUT" }), "connection");
+  assert.equal(mailFailure({ code: "EMESSAGE" }), "rejected");
+  assert.equal(mailFailure({ code: "Other server text" }), "unconfirmed");
+  assert.equal(await ready.check(async () => true, report), false);
+  now += 120_000;
+  assert.equal(await ready.check(async () => true, report), true);
 });

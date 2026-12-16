@@ -54,7 +54,7 @@ export default function ContactForm({ locale }: { locale: Locale }) {
     if (status === "sent") receipt.current?.focus({ preventScroll: true });
     if (status !== "checking") return;
     const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 9000);
+    const timer = window.setTimeout(() => controller.abort(), 12000);
     let mounted = true;
     fetch("/api/contact", { cache: "no-store", signal: controller.signal })
       .then(async res => res.ok && (await res.json()).available === true)

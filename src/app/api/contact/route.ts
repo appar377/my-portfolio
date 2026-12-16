@@ -1,10 +1,25 @@
 import { NextRequest, NextResponse } from "next/server";
 import nodemailer from "nodemailer";
+import { createMailReadiness, mailFailure } from "@/config/mail-readiness";
 import { buildMessage, createEnquiryLimit, deliveryConfig, enquirySchema } from "@/config/contact";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
 const allow = createEnquiryLimit();
+const readiness = createMailReadiness();
+type Account = NonNullable<ReturnType<typeof deliveryConfig>>;
+
+function transportFor(account: Account) {
+  return nodemailer.createTransport({
+    service: "gmail",
+    auth: { user: account.user, pass: account.pass },
+    connectionTimeout: 6000,
+    greetingTimeout: 6000,
+    dnsTimeout: 4000,
+    socketTimeout: 12000,
+  });
+}
+
 const headers = { "Cache-Control": "private, no-store" };
 const failed = (status: number) => NextResponse.json({ delivered: false }, { status, headers });
 
@@ -12,8 +27,12 @@ function liveSite(req: NextRequest) {
   return req.nextUrl.origin === "https://my-portfolio-seven-sooty-62.vercel.app";
 }
 
-export function GET(req: NextRequest) {
-  const available = liveSite(req) && Boolean(deliveryConfig(process.env));
+export async function GET(req: NextRequest) {
+  const account = liveSite(req) && deliveryConfig(process.env);
+  const available = !!account && await readiness.check(
+    () => transportFor(account).verify(),
+    error => console.warn("Enquiry connection check", mailFailure(error)),
+  );
   return NextResponse.json({ available }, { headers });
 }
 
@@ -40,20 +59,20 @@ export async function POST(req: NextRequest) {
   if (!allow(source.split(",")[0].trim(), parsed.data)) return failed(429);
 
   try {
-    const transport = nodemailer.createTransport({
-      service: "gmail",
-      auth: { user: account.user, pass: account.pass },
-      connectionTimeout: 6000,
-      greetingTimeout: 6000,
-      socketTimeout: 12000,
-    });
-    const result = await transport.sendMail(buildMessage(parsed.data, account));
+    const result = await transportFor(account).sendMail(buildMessage(parsed.data, account));
     if (!result.accepted.some(address => String(address).toLowerCase() === account.to)) {
+      console.warn("Enquiry delivery", "unconfirmed");
       return failed(502);
     }
+    readiness.remember(true);
     return NextResponse.json({ delivered: true }, { headers });
-  } catch {
-    // Never log the body, mail addresses, SMTP response or credentials.
+  } catch (error) {
+    const reason = mailFailure(error);
+    console.warn("Enquiry delivery", reason);
+    if (reason === "authentication" || reason === "connection") {
+      readiness.remember(false);
+      return failed(503);
+    }
     return failed(502);
   }
 }
