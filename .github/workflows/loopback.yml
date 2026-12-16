@@ -1,0 +1,42 @@
+name: Local enquiry delivery checks
+on:
+  push:
+    branches: [codex/abocado-inbox-local-1216]
+permissions:
+  contents: read
+concurrency:
+  group: studio-local-enquiry-check
+  cancel-in-progress: false
+jobs:
+  local:
+    if: github.repository == 'appar377/my-portfolio' && github.event.before == '9c472a080f77d1757f653b46b0a8ee1c3ce133b4' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "22"
+      - name: Prepare an isolated mobile browser
+        run: |
+          timeout 110 sudo apt-get update -qq
+          timeout 110 sudo apt-get install -y -qq --no-install-recommends fonts-noto-cjk
+          npm install --ignore-scripts --no-package-lock --prefix "$RUNNER_TEMP/review" playwright-core@1.56.1 smtp-server@3 mailparser@3
+      - name: Serve a local-only copy with a loopback mail sink
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: |
+          npm ci
+          node optics/loopback.mjs setup
+          npm run build
+          timeout 115 node optics/loopback.mjs check
+      - name: Preserve the result
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: abocado-offline-enquiry
+          path: receipt/
+          if-no-files-found: warn
+          retention-days: 30
